@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.venv/
+.env
+.idea/
+.vscode/
+dist/
+build/
+*.db
+*.sqlite3
+
+# Synced ChatGPT project references are not part of the application repository.
+sources/
+AGENTS.md
+
