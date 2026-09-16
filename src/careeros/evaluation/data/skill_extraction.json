@@ -97,6 +97,15 @@
       {"skill_slug": "fastapi", "requirement": "required"},
       {"skill_slug": "docker", "requirement": "preferred"}
     ]
+  },
+  {
+    "id": "section_context_resets",
+    "text": "Responsibilities:\nBuild services with Python.\nRequired qualifications:\nFastAPI\nPreferred qualifications:\nDocker\nBenefits:\nKubernetes learning budget.",
+    "expected": [
+      {"skill_slug": "python", "requirement": "mentioned"},
+      {"skill_slug": "fastapi", "requirement": "required"},
+      {"skill_slug": "docker", "requirement": "preferred"},
+      {"skill_slug": "kubernetes", "requirement": "mentioned"}
+    ]
   }
 ]
-

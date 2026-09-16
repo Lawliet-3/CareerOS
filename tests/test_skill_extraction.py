@@ -15,7 +15,7 @@ We use PostgreSQL in production.
     assert mentions["fastapi"].requirement == RequirementLevel.REQUIRED
     assert mentions["docker"].requirement == RequirementLevel.PREFERRED
     assert mentions["kubernetes"].requirement == RequirementLevel.PREFERRED
-    assert mentions["postgresql"].requirement == RequirementLevel.MENTIONED
+    assert mentions["postgresql"].requirement == RequirementLevel.REQUIRED
     assert mentions["python"].evidence_text == ("Strong Python and FastAPI experience is required.")
 
 
@@ -48,3 +48,22 @@ def test_requirement_cues_are_scoped_to_the_matching_clause() -> None:
 
     assert mentions["python"].requirement == RequirementLevel.REQUIRED
     assert mentions["docker"].requirement == RequirementLevel.PREFERRED
+
+
+def test_inherits_and_resets_requirement_section_context() -> None:
+    text = """Responsibilities:
+Build services with Python.
+Required qualifications:
+FastAPI
+Preferred qualifications:
+Docker
+Benefits:
+Kubernetes learning budget.
+"""
+
+    mentions = {item.skill_slug: item for item in RuleBasedSkillExtractor().extract(text)}
+
+    assert mentions["python"].requirement == RequirementLevel.MENTIONED
+    assert mentions["fastapi"].requirement == RequirementLevel.REQUIRED
+    assert mentions["docker"].requirement == RequirementLevel.PREFERRED
+    assert mentions["kubernetes"].requirement == RequirementLevel.MENTIONED

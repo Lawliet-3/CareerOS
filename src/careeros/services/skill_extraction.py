@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 
 from careeros.models.skill import RequirementLevel, SkillDefinition
@@ -16,6 +17,34 @@ _REQUIRED_CUES = re.compile(
     r"experience (?:with|in)|knowledge of)\b",
     re.IGNORECASE,
 )
+_REQUIRED_HEADINGS = {
+    "minimum qualifications",
+    "must have",
+    "required qualifications",
+    "requirements",
+    "what we are looking for",
+    "what we're looking for",
+    "what you need",
+}
+_PREFERRED_HEADINGS = {
+    "bonus qualifications",
+    "nice to have",
+    "nice-to-have",
+    "preferred qualifications",
+    "preferred skills",
+    "what we would like",
+    "what we'd like",
+}
+_RESET_HEADINGS = {
+    "about the role",
+    "benefits",
+    "compensation",
+    "duties",
+    "responsibilities",
+    "the role",
+    "what you will do",
+    "what you'll do",
+}
 
 
 @dataclass(frozen=True)
@@ -37,7 +66,7 @@ class _PatternEntry:
 
 class RuleBasedSkillExtractor:
     method = "ontology_alias"
-    rules_version = "rules-v2"
+    rules_version = "rules-v3"
 
     def __init__(self, ontology: SkillOntologyIndex | None = None) -> None:
         self.ontology = ontology or load_skill_ontology()
@@ -46,10 +75,15 @@ class RuleBasedSkillExtractor:
 
     def extract(self, text: str) -> list[ExtractedSkill]:
         best_by_skill: dict[str, tuple[int, int, ExtractedSkill]] = {}
+        section_context = _build_section_context(text)
         for entry in self._patterns:
             for match in entry.pattern.finditer(text):
                 evidence = _evidence_for_match(text, match.start(), match.end())
                 requirement = _classify_requirement(evidence)
+                if requirement == RequirementLevel.MENTIONED:
+                    inherited = section_context.requirement_at(match.start())
+                    if inherited is not None:
+                        requirement = inherited
                 extracted = ExtractedSkill(
                     skill_slug=entry.skill.slug,
                     skill_name=entry.skill.name,
@@ -114,3 +148,44 @@ def _requirement_score(requirement: RequirementLevel) -> int:
         RequirementLevel.PREFERRED: 2,
         RequirementLevel.REQUIRED: 3,
     }[requirement]
+
+
+@dataclass(frozen=True)
+class _SectionContext:
+    positions: tuple[int, ...]
+    requirements: tuple[RequirementLevel | None, ...]
+
+    def requirement_at(self, position: int) -> RequirementLevel | None:
+        index = bisect_right(self.positions, position) - 1
+        return self.requirements[index] if index >= 0 else None
+
+
+def _build_section_context(text: str) -> _SectionContext:
+    positions: list[int] = []
+    requirements: list[RequirementLevel | None] = []
+    active: RequirementLevel | None = None
+    position = 0
+    for line in text.splitlines(keepends=True):
+        changed, heading_requirement = _heading_requirement(line)
+        if changed:
+            active = heading_requirement
+        positions.append(position)
+        requirements.append(active)
+        position += len(line)
+    if not positions:
+        positions.append(0)
+        requirements.append(None)
+    return _SectionContext(tuple(positions), tuple(requirements))
+
+
+def _heading_requirement(line: str) -> tuple[bool, RequirementLevel | None]:
+    heading = " ".join(line.strip().casefold().rstrip(":").split())
+    if not heading or len(heading) > 100:
+        return False, None
+    if heading in _PREFERRED_HEADINGS:
+        return True, RequirementLevel.PREFERRED
+    if heading in _REQUIRED_HEADINGS:
+        return True, RequirementLevel.REQUIRED
+    if heading in _RESET_HEADINGS:
+        return True, None
+    return False, None

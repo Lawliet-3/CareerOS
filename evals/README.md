@@ -22,17 +22,17 @@ LLM extractor must be compared on this same dataset and must justify any added l
 
 ## Current baseline
 
-For `rules-v2+2026-09-v2` on the 13-example packaged set:
+For `rules-v3+2026-09-v2` on the 14-example packaged set:
 
 | Metric | Score |
 |---|---:|
 | Detection precision | 1.000 |
 | Detection recall | 1.000 |
 | Detection F1 | 1.000 |
-| Requirement accuracy | 0.870 |
-| Exact-example accuracy | 0.923 |
+| Requirement accuracy | 1.000 |
+| Exact-example accuracy | 1.000 |
 
-The remaining recorded failure is section context: isolated skill lines beneath headings such
-as `Required qualifications` and `Preferred qualifications` are detected, but the rule-based
-extractor currently labels them as merely mentioned. Keeping that failure visible gives the
-next extractor a concrete improvement target.
+Version 3 propagates requirement labels from recognized section headings and resets that context
+at boundaries such as `Responsibilities` and `Benefits`. The dataset remains deliberately small;
+these scores are regression-baseline results, not a claim of production accuracy. Broader,
+human-labeled job descriptions are required before comparing an LLM extractor.
