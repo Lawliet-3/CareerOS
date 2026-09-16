@@ -1,5 +1,5 @@
 {
-  "version": "2026-09-v1",
+  "version": "2026-09-v2",
   "skills": [
     {"slug":"python","name":"Python","category":"language","aliases":["python3","py"]},
     {"slug":"typescript","name":"TypeScript","category":"language","aliases":["ts"]},
@@ -8,7 +8,7 @@
     {"slug":"fastapi","name":"FastAPI","category":"framework","aliases":["fast api"]},
     {"slug":"pydantic","name":"Pydantic","category":"framework","aliases":[]},
     {"slug":"react","name":"React","category":"framework","aliases":["react.js","reactjs"]},
-    {"slug":"nextjs","name":"Next.js","category":"framework","aliases":["next","nextjs","next js"]},
+    {"slug":"nextjs","name":"Next.js","category":"framework","aliases":["nextjs","next js"]},
     {"slug":"postgresql","name":"PostgreSQL","category":"database","aliases":["postgres","postgre sql"]},
     {"slug":"pgvector","name":"pgvector","category":"database","aliases":["pg vector"]},
     {"slug":"redis","name":"Redis","category":"database","aliases":[]},
@@ -38,4 +38,3 @@
     {"slug":"rest-api","name":"REST APIs","category":"practice","aliases":["rest","restful api","api development"]}
   ]
 }
-

@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from careeros.models.skill import RequirementLevel, SkillDefinition
+from careeros.services.skill_ontology import SkillOntologyIndex, load_skill_ontology
+
+_SEPARATOR = re.compile(r"[\s._/-]+")
+_PREFERRED_CUES = re.compile(
+    r"\b(preferred|nice to have|bonus|plus|desirable|ideally|advantage|familiarity)\b",
+    re.IGNORECASE,
+)
+_REQUIRED_CUES = re.compile(
+    r"\b(must|required|minimum|proficien\w*|expertise|hands[- ]on|strong|"
+    r"experience (?:with|in)|knowledge of)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class ExtractedSkill:
+    skill_slug: str
+    skill_name: str
+    requirement: RequirementLevel
+    evidence_text: str
+    matched_term: str
+    confidence: float
+
+
+@dataclass(frozen=True)
+class _PatternEntry:
+    skill: SkillDefinition
+    term: str
+    pattern: re.Pattern[str]
+
+
+class RuleBasedSkillExtractor:
+    method = "ontology_alias"
+    rules_version = "rules-v1"
+
+    def __init__(self, ontology: SkillOntologyIndex | None = None) -> None:
+        self.ontology = ontology or load_skill_ontology()
+        self.version = f"{self.rules_version}+{self.ontology.ontology.version}"
+        self._patterns = self._build_patterns()
+
+    def extract(self, text: str) -> list[ExtractedSkill]:
+        best_by_skill: dict[str, tuple[int, int, ExtractedSkill]] = {}
+        for entry in self._patterns:
+            for match in entry.pattern.finditer(text):
+                evidence = _evidence_for_match(text, match.start(), match.end())
+                requirement = _classify_requirement(evidence)
+                extracted = ExtractedSkill(
+                    skill_slug=entry.skill.slug,
+                    skill_name=entry.skill.name,
+                    requirement=requirement,
+                    evidence_text=evidence,
+                    matched_term=match.group(0),
+                    confidence=0.9 if requirement != RequirementLevel.MENTIONED else 0.8,
+                )
+                score = _requirement_score(requirement)
+                current = best_by_skill.get(entry.skill.slug)
+                if current is None or (score, -match.start()) > (current[0], -current[1]):
+                    best_by_skill[entry.skill.slug] = (score, match.start(), extracted)
+
+        return [item[2] for item in sorted(best_by_skill.values(), key=lambda item: item[1])]
+
+    def _build_patterns(self) -> tuple[_PatternEntry, ...]:
+        entries: list[_PatternEntry] = []
+        for skill in self.ontology.ontology.skills:
+            seen: set[str] = set()
+            for term in (skill.name, skill.slug, *skill.aliases):
+                folded = term.casefold()
+                if folded in seen:
+                    continue
+                seen.add(folded)
+                parts = [re.escape(part) for part in _SEPARATOR.split(term.strip()) if part]
+                if not parts:
+                    continue
+                body = r"[\s._/-]+".join(parts)
+                pattern = re.compile(rf"(?<![\w+#]){body}(?![\w+#])", re.IGNORECASE)
+                entries.append(_PatternEntry(skill=skill, term=term, pattern=pattern))
+        entries.sort(key=lambda entry: len(entry.term), reverse=True)
+        return tuple(entries)
+
+
+def _evidence_for_match(text: str, start: int, end: int) -> str:
+    boundaries = "\n;.!?"
+    clause_start = max(text.rfind(character, 0, start) for character in boundaries) + 1
+    following = [
+        position for character in boundaries if (position := text.find(character, end)) != -1
+    ]
+    clause_end = min(following, default=len(text) - 1) + 1 if text else 0
+    evidence = " ".join(text[clause_start:clause_end].split())
+    if len(evidence) <= 600:
+        return evidence
+
+    window_start = max(clause_start, start - 250)
+    window_end = min(clause_end, end + 250)
+    return " ".join(text[window_start:window_end].split())
+
+
+def _classify_requirement(evidence: str) -> RequirementLevel:
+    if _PREFERRED_CUES.search(evidence):
+        return RequirementLevel.PREFERRED
+    if _REQUIRED_CUES.search(evidence):
+        return RequirementLevel.REQUIRED
+    return RequirementLevel.MENTIONED
+
+
+def _requirement_score(requirement: RequirementLevel) -> int:
+    return {
+        RequirementLevel.MENTIONED: 1,
+        RequirementLevel.PREFERRED: 2,
+        RequirementLevel.REQUIRED: 3,
+    }[requirement]

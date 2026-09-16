@@ -23,19 +23,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from careeros.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, utc_now
-from careeros.models.skill import SkillCategory
+from careeros.models.skill import RequirementLevel, SkillCategory
 
 
 class JobStatus(StrEnum):
     ACTIVE = "active"
     CLOSED = "closed"
     UNKNOWN = "unknown"
-
-
-class RequirementLevel(StrEnum):
-    REQUIRED = "required"
-    PREFERRED = "preferred"
-    MENTIONED = "mentioned"
 
 
 class IngestionRunStatus(StrEnum):
@@ -91,6 +85,8 @@ class Job(UUIDPrimaryKeyMixin, Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     content_hash: Mapped[str] = mapped_column(String(64))
+    skills_extracted_from_hash: Mapped[str | None] = mapped_column(String(64))
+    skills_extractor_version: Mapped[str | None] = mapped_column(String(100))
 
     source: Mapped[JobSource] = relationship(back_populates="jobs")
     company: Mapped[Company] = relationship(back_populates="jobs")
@@ -173,6 +169,8 @@ class JobSkill(Base):
     )
     evidence_text: Mapped[str | None] = mapped_column(Text)
     confidence: Mapped[float | None] = mapped_column(Float)
+    extraction_method: Mapped[str] = mapped_column(String(50))
+    extractor_version: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     job: Mapped[Job] = relationship(back_populates="skill_links")
     skill: Mapped[Skill] = relationship(back_populates="job_links")

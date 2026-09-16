@@ -19,6 +19,8 @@ data and taxonomy are reliable.
 - Transactional ingestion with content hashes, idempotent upserts, raw-payload history,
   closed-listing detection, and durable run metrics
 - Repeatable ontology seeding into canonical skill and alias tables
+- Versioned rule-based skill extraction with requirement labels and supporting evidence
+- Read APIs for collected jobs, job detail, and active-market skill frequencies
 - Command-line collector preview, tests, linting, and type-checking configuration
 
 ## Project layout
@@ -83,11 +85,30 @@ To ingest a complete board snapshot into PostgreSQL:
 careeros ingest-greenhouse --board-token anthropic --company-name Anthropic
 ```
 
+Extract skills from active jobs whose content or extractor version changed:
+
+```bash
+careeros extract-skills --limit 100
+```
+
 An ingestion run is atomic. CareerOS creates or updates jobs using source identity and a
 stable content hash, stores a raw payload only when it changes, reopens listings that return,
 and marks active listings absent from a successful complete snapshot as closed. Failed source
 requests are recorded without partially applying the snapshot. Be respectful of source terms
 and request rates.
+
+## Query jobs and market skills
+
+With the API running, the first read endpoints are:
+
+```text
+GET /v1/jobs?status=active&query=AI&limit=50&offset=0
+GET /v1/jobs/{job_id}
+GET /v1/skills/stats?limit=50
+```
+
+Skill frequencies use active jobs as the denominator. Every job-skill link includes the
+requirement classification, source evidence, extraction method, and extractor version.
 
 ## Database
 

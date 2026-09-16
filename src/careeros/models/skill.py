@@ -14,6 +14,12 @@ class SkillCategory(StrEnum):
     PRACTICE = "practice"
 
 
+class RequirementLevel(StrEnum):
+    REQUIRED = "required"
+    PREFERRED = "preferred"
+    MENTIONED = "mentioned"
+
+
 class SkillDefinition(BaseModel):
     model_config = ConfigDict(frozen=True)
 

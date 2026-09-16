@@ -8,6 +8,7 @@ from careeros.config import get_settings
 from careeros.db.session import get_session_factory
 from careeros.ingestion.greenhouse import GreenhouseCollector
 from careeros.ingestion.service import IngestionService
+from careeros.services.job_skill_service import JobSkillService
 from careeros.services.ontology_seed import seed_skill_ontology
 
 
@@ -47,6 +48,11 @@ async def _seed_skills() -> None:
     print(json.dumps(asdict(result)))
 
 
+async def _extract_skills(limit: int) -> None:
+    result = await JobSkillService(get_session_factory()).extract_stale_jobs(limit=limit)
+    print(json.dumps(result.as_dict()))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="careeros")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -65,6 +71,10 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--board-token", required=True)
     ingest.add_argument("--company-name")
     subparsers.add_parser("seed-skills", help="Load the packaged skill ontology into the database")
+    extract = subparsers.add_parser(
+        "extract-skills", help="Extract ontology skills from stale active jobs"
+    )
+    extract.add_argument("--limit", type=int, default=100)
     return parser
 
 
@@ -80,6 +90,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         asyncio.run(_ingest_greenhouse(args.board_token, args.company_name))
     elif args.command == "seed-skills":
         asyncio.run(_seed_skills())
+    elif args.command == "extract-skills":
+        if args.limit < 1:
+            raise SystemExit("--limit must be at least 1")
+        asyncio.run(_extract_skills(args.limit))
 
 
 if __name__ == "__main__":

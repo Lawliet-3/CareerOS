@@ -213,6 +213,8 @@ class IngestionService:
                 job.application_url = str(collected.application_url)
                 job.published_at = collected.published_at
                 job.content_hash = content_hash
+                job.skills_extracted_from_hash = None
+                job.skills_extractor_version = None
             outcome = "updated" if changed else "unchanged"
 
         await self._store_raw_payload(
