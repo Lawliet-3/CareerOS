@@ -3,13 +3,19 @@ import asyncio
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
+from pathlib import Path
 
 from careeros.config import get_settings
 from careeros.db.session import get_session_factory
+from careeros.evaluation.skill_extraction import (
+    evaluate_skill_extractor,
+    load_golden_examples,
+)
 from careeros.ingestion.greenhouse import GreenhouseCollector
 from careeros.ingestion.service import IngestionService
 from careeros.services.job_skill_service import JobSkillService
 from careeros.services.ontology_seed import seed_skill_ontology
+from careeros.services.skill_extraction import RuleBasedSkillExtractor
 
 
 async def _collect_greenhouse(
@@ -53,6 +59,12 @@ async def _extract_skills(limit: int) -> None:
     print(json.dumps(result.as_dict()))
 
 
+def _evaluate_skills(dataset: Path | None) -> None:
+    extractor = RuleBasedSkillExtractor()
+    report = evaluate_skill_extractor(extractor, load_golden_examples(dataset))
+    print(json.dumps(report.as_dict(), indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="careeros")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -75,6 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
         "extract-skills", help="Extract ontology skills from stale active jobs"
     )
     extract.add_argument("--limit", type=int, default=100)
+    evaluate = subparsers.add_parser(
+        "evaluate-skills", help="Evaluate the rule-based extractor on a golden dataset"
+    )
+    evaluate.add_argument("--dataset", type=Path)
     return parser
 
 
@@ -94,6 +110,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.limit < 1:
             raise SystemExit("--limit must be at least 1")
         asyncio.run(_extract_skills(args.limit))
+    elif args.command == "evaluate-skills":
+        _evaluate_skills(args.dataset)
 
 
 if __name__ == "__main__":

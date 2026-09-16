@@ -37,7 +37,7 @@ class _PatternEntry:
 
 class RuleBasedSkillExtractor:
     method = "ontology_alias"
-    rules_version = "rules-v1"
+    rules_version = "rules-v2"
 
     def __init__(self, ontology: SkillOntologyIndex | None = None) -> None:
         self.ontology = ontology or load_skill_ontology()
@@ -78,7 +78,7 @@ class RuleBasedSkillExtractor:
                 if not parts:
                     continue
                 body = r"[\s._/-]+".join(parts)
-                pattern = re.compile(rf"(?<![\w+#]){body}(?![\w+#])", re.IGNORECASE)
+                pattern = re.compile(rf"(?<![\w.+#]){body}(?![\w+#])", re.IGNORECASE)
                 entries.append(_PatternEntry(skill=skill, term=term, pattern=pattern))
         entries.sort(key=lambda entry: len(entry.term), reverse=True)
         return tuple(entries)

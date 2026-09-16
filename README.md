@@ -21,6 +21,7 @@ data and taxonomy are reliable.
 - Repeatable ontology seeding into canonical skill and alias tables
 - Versioned rule-based skill extraction with requirement labels and supporting evidence
 - Read APIs for collected jobs, job detail, and active-market skill frequencies
+- Golden-dataset evaluation with detection and requirement-classification metrics
 - Command-line collector preview, tests, linting, and type-checking configuration
 
 ## Project layout
@@ -109,6 +110,18 @@ GET /v1/skills/stats?limit=50
 
 Skill frequencies use active jobs as the denominator. Every job-skill link includes the
 requirement classification, source evidence, extraction method, and extractor version.
+
+## Evaluate skill extraction
+
+Run the packaged golden dataset before changing ontology aliases or extraction rules:
+
+```bash
+careeros evaluate-skills
+```
+
+The JSON report contains precision, recall, F1, requirement-label accuracy, exact-match
+accuracy, and per-example errors. See [evals/README.md](evals/README.md) for the dataset contract
+and the standard for comparing a future LLM extractor.
 
 ## Database
 

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "required_backend",
+    "text": "Strong Python and FastAPI experience is required.",
+    "expected": [
+      {"skill_slug": "python", "requirement": "required"},
+      {"skill_slug": "fastapi", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "preferred_containers",
+    "text": "Nice to have: Docker or Kubernetes.",
+    "expected": [
+      {"skill_slug": "docker", "requirement": "preferred"},
+      {"skill_slug": "kubernetes", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "database_and_k8s_aliases",
+    "text": "Experience with Postgres and k8s is required.",
+    "expected": [
+      {"skill_slug": "postgresql", "requirement": "required"},
+      {"skill_slug": "kubernetes", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "rag_and_embeddings",
+    "text": "Build production retrieval augmented generation systems.\nKnowledge of embeddings is required.",
+    "expected": [
+      {"skill_slug": "rag", "requirement": "mentioned"},
+      {"skill_slug": "embeddings", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "frontend_stack",
+    "text": "Our product uses TypeScript, React.js, and Next.js.",
+    "expected": [
+      {"skill_slug": "typescript", "requirement": "mentioned"},
+      {"skill_slug": "react", "requirement": "mentioned"},
+      {"skill_slug": "nextjs", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "cloud_infrastructure",
+    "text": "Hands-on experience with AWS and Terraform is required.",
+    "expected": [
+      {"skill_slug": "aws", "requirement": "required"},
+      {"skill_slug": "terraform", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "preferred_data_stack",
+    "text": "Preferred: SQL and ETL experience.",
+    "expected": [
+      {"skill_slug": "sql", "requirement": "preferred"},
+      {"skill_slug": "etl", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "llm_evaluation",
+    "text": "Expertise in LLMs and model evaluation is required.",
+    "expected": [
+      {"skill_slug": "large-language-models", "requirement": "required"},
+      {"skill_slug": "llm-evaluation", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "observability_aliases",
+    "text": "Familiarity with tracing and monitoring is a plus.",
+    "expected": [
+      {"skill_slug": "observability", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "vector_storage",
+    "text": "Experience with pgvector or another vector database.",
+    "expected": [
+      {"skill_slug": "pgvector", "requirement": "required"},
+      {"skill_slug": "vector-database", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "negative_next",
+    "text": "Our next project will improve customer onboarding and reporting.",
+    "expected": []
+  },
+  {
+    "id": "negative_substrings",
+    "text": "The service redistributes requests and reacts to traffic changes.",
+    "expected": []
+  },
+  {
+    "id": "section_context_challenge",
+    "text": "Required qualifications:\nPython\nFastAPI\nPreferred qualifications:\nDocker",
+    "expected": [
+      {"skill_slug": "python", "requirement": "required"},
+      {"skill_slug": "fastapi", "requirement": "required"},
+      {"skill_slug": "docker", "requirement": "preferred"}
+    ]
+  }
+]
+
