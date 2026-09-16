@@ -4,11 +4,11 @@ CareerOS is an evidence-based career intelligence platform. V0 establishes the d
 foundation: collect permitted public job listings, preserve their source payloads, and
 normalize job and skill data into a queryable schema.
 
-This release intentionally does **not** include agents, candidate ranking, recommendation
-logic, or LLM extraction. Those systems should be built only after the source data and
-taxonomy are reliable.
+The current foundation intentionally does **not** include agents, candidate ranking,
+recommendation logic, or LLM extraction. Those systems should be built only after the source
+data and taxonomy are reliable.
 
-## V0 capabilities
+## Foundation capabilities
 
 - FastAPI application with health and readiness endpoints
 - Async SQLAlchemy schema designed for PostgreSQL
@@ -16,6 +16,9 @@ taxonomy are reliable.
   evidence, and ingestion runs
 - Versioned initial skill ontology with deterministic alias normalization
 - Source-agnostic collector contract and a working Greenhouse public job-board collector
+- Transactional ingestion with content hashes, idempotent upserts, raw-payload history,
+  closed-listing detection, and durable run metrics
+- Repeatable ontology seeding into canonical skill and alias tables
 - Command-line collector preview, tests, linting, and type-checking configuration
 
 ## Project layout
@@ -53,18 +56,38 @@ uvicorn careeros.main:app --reload
 Open `http://127.0.0.1:8000/docs`. The liveness endpoint is `/health`; `/ready` also
 checks that the database accepts a query.
 
-## Preview jobs from a public Greenhouse board
+## Seed the skill ontology
 
-Greenhouse exposes public job-board data without credentials. Supply the board token from
-a board URL such as `https://boards.greenhouse.io/<board-token>`:
+After applying migrations, load the packaged, versioned ontology into PostgreSQL:
 
 ```bash
-careeros collect-greenhouse --board-token openai --limit 5
+careeros seed-skills
 ```
 
-The command fetches public listings and prints normalized JSON. It deliberately does not
-write to the database yet: persistence and deduplication policy belong in the next ingestion
-iteration, after source behavior is observed. Be respectful of source terms and request rates.
+The command is repeatable. Existing canonical skills are updated to the packaged version and
+their aliases are synchronized.
+
+## Collect jobs from a public Greenhouse board
+
+Greenhouse exposes public job-board data without credentials. Supply the board token from
+a board URL such as `https://boards.greenhouse.io/<board-token>`. The preview command fetches
+public listings and prints normalized JSON without writing:
+
+```bash
+careeros collect-greenhouse --board-token anthropic --company-name Anthropic --limit 5
+```
+
+To ingest a complete board snapshot into PostgreSQL:
+
+```bash
+careeros ingest-greenhouse --board-token anthropic --company-name Anthropic
+```
+
+An ingestion run is atomic. CareerOS creates or updates jobs using source identity and a
+stable content hash, stores a raw payload only when it changes, reopens listings that return,
+and marks active listings absent from a successful complete snapshot as closed. Failed source
+requests are recorded without partially applying the snapshot. Be respectful of source terms
+and request rates.
 
 ## Database
 
@@ -92,5 +115,4 @@ mypy src
 ## Configuration
 
 All settings use the `CAREEROS_` prefix and can be supplied through the environment or `.env`.
-See [.env.example](.env.example) for the available V0 settings.
-
+See [.env.example](.env.example) for the available settings.

@@ -133,6 +133,8 @@ class IngestionRun(UUIDPrimaryKeyMixin, Base):
     jobs_seen: Mapped[int] = mapped_column(Integer, default=0)
     jobs_created: Mapped[int] = mapped_column(Integer, default=0)
     jobs_updated: Mapped[int] = mapped_column(Integer, default=0)
+    jobs_unchanged: Mapped[int] = mapped_column(Integer, default=0)
+    jobs_closed: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str | None] = mapped_column(Text)
     source: Mapped[JobSource] = relationship(back_populates="ingestion_runs")
     raw_payloads: Mapped[list[RawJobPayload]] = relationship(back_populates="ingestion_run")

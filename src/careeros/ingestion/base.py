@@ -14,6 +14,14 @@ class JobCollector(ABC):
     source_type: str
     source_key: str
 
+    @property
+    def display_name(self) -> str:
+        return self.source_key
+
+    @property
+    def base_url(self) -> str | None:
+        return None
+
     @abstractmethod
     def collect(self) -> AsyncIterator[CollectedJob]:
         """Yield normalized jobs from the source."""

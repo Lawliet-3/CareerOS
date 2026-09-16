@@ -33,6 +33,14 @@ class GreenhouseCollector(JobCollector):
         self._client = client
         self._timeout_seconds = timeout_seconds
 
+    @property
+    def display_name(self) -> str:
+        return self.company_name or self.source_key
+
+    @property
+    def base_url(self) -> str:
+        return f"https://job-boards.greenhouse.io/{self.source_key}"
+
     async def collect(self) -> AsyncIterator[CollectedJob]:
         owns_client = self._client is None
         client = self._client or httpx.AsyncClient(timeout=self._timeout_seconds)
