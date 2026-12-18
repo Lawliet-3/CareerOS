@@ -934,6 +934,102 @@ select:hover {
   line-height: 1.6;
 }
 
+.facet-select-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.facet-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.facet-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+}
+
+.cooccurrence-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cooccurrence-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cooccurrence-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-muted);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.cooccurrence-chip:hover {
+  background: var(--bg-subtle);
+  border-color: var(--accent);
+}
+
+.trends-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.trends-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.trend-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 210px) 1fr minmax(100px, 140px);
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.trend-row:last-child {
+  border-bottom: none;
+}
+
+.trend-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 30px;
+}
+
+.trend-bar {
+  flex: 1 1 0;
+  min-width: 8px;
+  max-width: 26px;
+  background: var(--accent);
+  border-radius: 3px 3px 0 0;
+  opacity: 0.85;
+}
+
 @media (max-width: 920px) {
   .status-strip {
     grid-template-columns: repeat(3, 1fr);
@@ -964,9 +1060,13 @@ select:hover {
     padding-right: 0;
     padding-bottom: 8px;
   }
-  .skill-bar-row {
+  .skill-bar-row,
+  .trend-row {
     grid-template-columns: 1fr;
     gap: 8px;
+  }
+  .facet-select-grid {
+    grid-template-columns: 1fr;
   }
   .skill-row-stats {
     flex-direction: row;

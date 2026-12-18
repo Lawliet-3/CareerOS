@@ -11,21 +11,62 @@ const CATEGORY_LABELS = {
   practice: "Practices",
 };
 
+const ROLE_FAMILY_LABELS = {
+  "": "All roles",
+  ai_ml: "AI & ML",
+  data: "Data",
+  backend: "Backend",
+  frontend: "Frontend",
+  fullstack: "Full-Stack",
+  devops_infra: "DevOps & Infra",
+  security: "Security",
+  mobile: "Mobile",
+  software: "Software",
+  other: "Other",
+};
+
+const SENIORITY_LABELS = {
+  "": "All levels",
+  intern: "Intern",
+  junior: "Junior",
+  mid: "Mid-level",
+  senior: "Senior",
+  staff_plus: "Staff+",
+  lead_manager: "Lead / Manager",
+};
+
+const WORK_MODE_LABELS = {
+  "": "All modes",
+  remote: "Remote",
+  hybrid: "Hybrid",
+  onsite: "On-site",
+};
+
 const state = {
   activeTab: "market",
   catalog: [],
   sources: [],
   marketStats: [],
+  trends: null,
+  cooccurrence: null,
   marketQuery: "",
   marketCategory: "",
+  marketRoleFamily: "",
+  marketSeniority: "",
+  marketWorkMode: "",
   selectedSkills: new Map(),
   catalogSearch: "",
   readinessResult: null,
   jobsStatus: "active",
   jobsQuery: "",
+  jobsLocation: "",
+  jobsRoleFamily: "",
+  jobsSeniority: "",
+  jobsWorkMode: "",
   jobsSkill: "",
   jobsOffset: 0,
   jobsLimit: 20,
+  jobsTotal: 0,
 };
 
 function el(tag, attrs = {}, ...children) {
@@ -90,6 +131,33 @@ function formatDate(iso) {
   });
 }
 
+function populateSelect(id, options) {
+  const select = document.getElementById(id);
+  select.replaceChildren();
+  for (const [value, label] of Object.entries(options)) {
+    select.append(el("option", { value }, label));
+  }
+}
+
+function renderFacetTags(job) {
+  const tags = [];
+  if (job.role_family && job.role_family !== "other") {
+    tags.push(ROLE_FAMILY_LABELS[job.role_family] || job.role_family);
+  }
+  if (job.seniority && job.seniority !== "unknown") {
+    tags.push(SENIORITY_LABELS[job.seniority] || job.seniority);
+  }
+  if (job.work_mode && job.work_mode !== "unknown") {
+    tags.push(WORK_MODE_LABELS[job.work_mode] || job.work_mode);
+  }
+  if (tags.length === 0) return null;
+  return el(
+    "div",
+    { className: "facet-tags" },
+    tags.map((label) => el("span", { className: "facet-tag" }, label))
+  );
+}
+
 function showAlert(message) {
   const banner = document.getElementById("global-alert");
   if (!message) {
@@ -101,7 +169,7 @@ function showAlert(message) {
   banner.hidden = false;
 }
 
-async function fetchJson(url, options = {}) {
+async function fetchJsonWithMeta(url, options = {}) {
   const response = await fetch(url, options);
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
@@ -113,11 +181,17 @@ async function fetchJson(url, options = {}) {
         detail = errBody.detail[0].msg;
       }
     } catch {
-      // Keep status message fallback
+      // Keep status fallback
     }
     throw new Error(detail);
   }
-  return response.json();
+  const data = await response.json();
+  return { data, headers: response.headers };
+}
+
+async function fetchJson(url, options = {}) {
+  const { data } = await fetchJsonWithMeta(url, options);
+  return data;
 }
 
 function setActiveTab(tabName) {
@@ -194,6 +268,60 @@ function renderCategoryChips() {
   }
 }
 
+function renderCooccurrencePanel() {
+  const panel = document.getElementById("cooccurrence-panel");
+  const list = document.getElementById("cooccurrence-list");
+  const data = state.cooccurrence;
+
+  if (!data) {
+    panel.hidden = true;
+    list.replaceChildren();
+    return;
+  }
+
+  panel.hidden = false;
+  document.getElementById("cooccurrence-title").textContent =
+    `Skills paired with ${data.base_skill.name}`;
+  document.getElementById("cooccurrence-meta").textContent =
+    `Observed across ${data.base_job_count} matching active postings.`;
+
+  const jobsBtn = document.getElementById("cooccurrence-jobs-btn");
+  jobsBtn.textContent = `Explore ${data.base_skill.name} jobs`;
+  jobsBtn.onclick = async () => {
+    state.jobsSkill = data.base_skill.slug;
+    state.jobsOffset = 0;
+    setActiveTab("jobs");
+    await loadJobs();
+  };
+
+  list.replaceChildren();
+  if (data.related_skills.length === 0) {
+    list.append(el("span", { className: "muted-text" }, "No co-occurring skills found."));
+    return;
+  }
+
+  for (const rel of data.related_skills) {
+    list.append(
+      el(
+        "button",
+        {
+          type: "button",
+          className: "cooccurrence-chip",
+          onClick: async () => {
+            await loadCooccurrence(rel.slug);
+          },
+        },
+        el("strong", {}, rel.name),
+        el(
+          "span",
+          { className: "muted-text" },
+          `${formatPct(rel.conditional_probability)} (${rel.cooccurrence_count})`
+        )
+      )
+    );
+  }
+}
+
 function renderMarketStats() {
   const root = document.getElementById("market-skills-list");
   const meta = document.getElementById("market-meta");
@@ -212,7 +340,7 @@ function renderMarketStats() {
   }
 
   const denominator = state.marketStats[0].active_job_count || 0;
-  meta.textContent = `Showing top ${state.marketStats.length} skills across ${denominator} matching active jobs. Click a skill to inspect postings.`;
+  meta.textContent = `Showing top ${state.marketStats.length} skills across ${denominator} matching active jobs. Click a skill to inspect co-occurrence.`;
 
   for (const item of state.marketStats) {
     const total = Math.max(item.job_count, 1);
@@ -247,10 +375,12 @@ function renderMarketStats() {
         type: "button",
         className: "skill-bar-row",
         onClick: async () => {
-          state.jobsSkill = item.slug;
-          state.jobsOffset = 0;
-          setActiveTab("jobs");
-          await loadJobs();
+          showAlert("");
+          try {
+            await loadCooccurrence(item.slug);
+          } catch (err) {
+            showAlert(err.message);
+          }
         },
       },
       el(
@@ -272,6 +402,52 @@ function renderMarketStats() {
       )
     );
     root.append(row);
+  }
+}
+
+function renderTrends() {
+  const list = document.getElementById("trends-list");
+  const meta = document.getElementById("trends-meta");
+  list.replaceChildren();
+  const data = state.trends;
+
+  if (!data || data.series.length === 0) {
+    meta.textContent = "No dated postings in the last 90 days match the current filter.";
+    list.append(el("p", { className: "muted-text" }, "Weekly trend bars will appear once dated jobs are extracted."));
+    return;
+  }
+
+  meta.textContent = `Top ${data.series.length} skills across ${data.buckets.length} weekly buckets (last ${data.days} days).`;
+  for (const series of data.series) {
+    const latest = series.points[series.points.length - 1];
+    const bars = series.points.map((pt) => {
+      const heightPct = Math.max(Math.round(pt.frequency * 100), pt.job_count > 0 ? 12 : 4);
+      return el("div", {
+        className: "trend-bar",
+        style: `height: ${heightPct}%`,
+        title: `${pt.bucket_start}: ${pt.job_count}/${pt.total_jobs} (${formatPct(pt.frequency)})`,
+      });
+    });
+
+    list.append(
+      el(
+        "div",
+        { className: "trend-row" },
+        el(
+          "div",
+          { className: "skill-row-label" },
+          el("span", { className: "skill-row-name" }, series.name),
+          el("span", { className: "skill-row-category" }, `${series.total_mentions} mentions`)
+        ),
+        el("div", { className: "trend-spark" }, bars),
+        el(
+          "div",
+          { className: "skill-row-stats" },
+          el("span", { className: "skill-row-pct" }, latest ? formatPct(latest.frequency) : "0%"),
+          el("span", { className: "skill-row-counts" }, latest ? `Week of ${latest.bucket_start}` : "")
+        )
+      )
+    );
   }
 }
 
@@ -524,28 +700,29 @@ function renderReadinessResults() {
     );
   }
 
-  const gapsCard = el(
-    "div",
-    { className: "surface-card" },
-    el("h3", {}, "Priority Skill Gaps"),
+  root.append(
     el(
-      "p",
-      { className: "muted-text" },
+      "div",
+      { className: "surface-card" },
+      el("h3", {}, "Priority Skill Gaps"),
+      el(
+        "p",
+        { className: "muted-text" },
+        data.missing_skills.length > 0
+          ? "Highest-demand skills absent from your selected profile, ranked by required mentions."
+          : data.matching_job_count === 0
+            ? "No active jobs matched this query."
+            : "Your selected skills cover all extracted skills in matching roles."
+      ),
       data.missing_skills.length > 0
-        ? "Highest-demand skills absent from your selected profile, ranked by required mentions."
-        : data.matching_job_count === 0
-          ? "No active jobs matched this query."
-          : "Your selected skills cover all extracted skills in matching roles."
-    ),
-    data.missing_skills.length > 0
-      ? el(
-          "div",
-          { className: "gap-list" },
-          data.missing_skills.map((item) => renderGapCard(item, true))
-        )
-      : null
+        ? el(
+            "div",
+            { className: "gap-list" },
+            data.missing_skills.map((item) => renderGapCard(item, true))
+          )
+        : null
+    )
   );
-  root.append(gapsCard);
 
   if (data.covered_skills.length > 0) {
     root.append(
@@ -587,7 +764,8 @@ function renderReadinessResults() {
                     "div",
                     { className: "job-card-meta" },
                     `${job.location_text || "Location unspecified"} · ${formatDate(job.published_at)}`
-                  )
+                  ),
+                  renderFacetTags(job)
                 ),
                 el(
                   "div",
@@ -636,9 +814,18 @@ function renderJobsList(jobs) {
   }
 
   const pageNum = Math.floor(state.jobsOffset / state.jobsLimit) + 1;
+  const startIdx = state.jobsTotal > 0 ? state.jobsOffset + 1 : 0;
+  const endIdx = state.jobsOffset + jobs.length;
+  document.getElementById("jobs-total-label").textContent =
+    state.jobsTotal > 0
+      ? `Showing ${startIdx}–${endIdx} of ${state.jobsTotal} matching postings`
+      : "No matching postings";
   document.getElementById("jobs-page-label").textContent = `Page ${pageNum}`;
   document.getElementById("jobs-prev-btn").disabled = state.jobsOffset === 0;
-  document.getElementById("jobs-next-btn").disabled = jobs.length < state.jobsLimit;
+  document.getElementById("jobs-next-btn").disabled =
+    state.jobsTotal > 0
+      ? state.jobsOffset + jobs.length >= state.jobsTotal
+      : jobs.length < state.jobsLimit;
 
   if (jobs.length === 0) {
     root.append(
@@ -670,6 +857,7 @@ function renderJobsList(jobs) {
           { className: "job-card-meta" },
           `${job.location_text || "Location unspecified"} · ${formatDate(job.published_at)}`
         ),
+        renderFacetTags(job),
         el(
           "div",
           { className: "skill-tags" },
@@ -755,6 +943,7 @@ async function openJobDrawer(jobId) {
           "Open Application"
         )
       ),
+      renderFacetTags(detail),
       el(
         "div",
         { className: "muted-text" },
@@ -804,6 +993,38 @@ async function loadSourcesAndCatalog() {
   renderSummaryStrip();
 }
 
+async function loadCooccurrence(skillSlug) {
+  const params = new URLSearchParams({ limit: "12" });
+  if (state.marketQuery.trim().length >= 2) {
+    params.set("query", state.marketQuery.trim());
+  }
+  if (state.marketRoleFamily) {
+    params.set("role_family", state.marketRoleFamily);
+  }
+  if (state.marketSeniority) {
+    params.set("seniority", state.marketSeniority);
+  }
+  if (state.marketWorkMode) {
+    params.set("work_mode", state.marketWorkMode);
+  }
+  state.cooccurrence = await fetchJson(
+    `/v1/skills/${encodeURIComponent(skillSlug)}/cooccurrence?${params.toString()}`
+  );
+  renderCooccurrencePanel();
+}
+
+async function loadTrends() {
+  const params = new URLSearchParams({ bucket: "week", days: "90", limit: "6" });
+  if (state.marketQuery.trim().length >= 2) {
+    params.set("query", state.marketQuery.trim());
+  }
+  if (state.marketRoleFamily) {
+    params.set("role_family", state.marketRoleFamily);
+  }
+  state.trends = await fetchJson(`/v1/skills/trends?${params.toString()}`);
+  renderTrends();
+}
+
 async function loadMarketStats() {
   const params = new URLSearchParams({ limit: "50" });
   if (state.marketQuery.trim().length >= 2) {
@@ -812,7 +1033,20 @@ async function loadMarketStats() {
   if (state.marketCategory) {
     params.set("category", state.marketCategory);
   }
-  state.marketStats = await fetchJson(`/v1/skills/stats?${params.toString()}`);
+  if (state.marketRoleFamily) {
+    params.set("role_family", state.marketRoleFamily);
+  }
+  if (state.marketSeniority) {
+    params.set("seniority", state.marketSeniority);
+  }
+  if (state.marketWorkMode) {
+    params.set("work_mode", state.marketWorkMode);
+  }
+  const [stats] = await Promise.all([
+    fetchJson(`/v1/skills/stats?${params.toString()}`),
+    loadTrends(),
+  ]);
+  state.marketStats = stats;
   renderMarketStats();
   renderSummaryStrip();
 }
@@ -826,10 +1060,24 @@ async function loadJobs() {
   if (state.jobsQuery.trim().length >= 2) {
     params.set("query", state.jobsQuery.trim());
   }
+  if (state.jobsLocation.trim().length >= 2) {
+    params.set("location", state.jobsLocation.trim());
+  }
+  if (state.jobsRoleFamily) {
+    params.set("role_family", state.jobsRoleFamily);
+  }
+  if (state.jobsSeniority) {
+    params.set("seniority", state.jobsSeniority);
+  }
+  if (state.jobsWorkMode) {
+    params.set("work_mode", state.jobsWorkMode);
+  }
   if (state.jobsSkill) {
     params.set("skill", state.jobsSkill);
   }
-  const jobs = await fetchJson(`/v1/jobs?${params.toString()}`);
+  const { data: jobs, headers } = await fetchJsonWithMeta(`/v1/jobs?${params.toString()}`);
+  const headerTotal = Number(headers.get("X-Total-Count"));
+  state.jobsTotal = Number.isFinite(headerTotal) ? headerTotal : jobs.length;
   renderJobsList(jobs);
 }
 
@@ -840,6 +1088,9 @@ async function runReadinessAnalysis() {
       key.startsWith("raw:") ? label : key
     ),
     query: document.getElementById("readiness-query-input").value.trim() || null,
+    role_family: document.getElementById("readiness-role-select").value || null,
+    seniority: document.getElementById("readiness-seniority-select").value || null,
+    work_mode: document.getElementById("readiness-workmode-select").value || null,
   };
   state.readinessResult = await fetchJson("/v1/readiness", {
     method: "POST",
@@ -867,6 +1118,9 @@ function wireEvents() {
     event.preventDefault();
     showAlert("");
     state.marketQuery = document.getElementById("market-query-input").value;
+    state.marketRoleFamily = document.getElementById("market-role-select").value;
+    state.marketSeniority = document.getElementById("market-seniority-select").value;
+    state.marketWorkMode = document.getElementById("market-workmode-select").value;
     try {
       await loadMarketStats();
     } catch (err) {
@@ -876,8 +1130,16 @@ function wireEvents() {
 
   document.getElementById("market-clear-btn").addEventListener("click", async () => {
     document.getElementById("market-query-input").value = "";
+    document.getElementById("market-role-select").value = "";
+    document.getElementById("market-seniority-select").value = "";
+    document.getElementById("market-workmode-select").value = "";
     state.marketQuery = "";
     state.marketCategory = "";
+    state.marketRoleFamily = "";
+    state.marketSeniority = "";
+    state.marketWorkMode = "";
+    state.cooccurrence = null;
+    renderCooccurrencePanel();
     renderCategoryChips();
     showAlert("");
     try {
@@ -885,6 +1147,11 @@ function wireEvents() {
     } catch (err) {
       showAlert(err.message);
     }
+  });
+
+  document.getElementById("cooccurrence-close-btn").addEventListener("click", () => {
+    state.cooccurrence = null;
+    renderCooccurrencePanel();
   });
 
   document.getElementById("add-skill-btn").addEventListener("click", addSkillTermsFromInput);
@@ -921,6 +1188,10 @@ function wireEvents() {
     showAlert("");
     state.jobsStatus = document.getElementById("jobs-status-select").value;
     state.jobsQuery = document.getElementById("jobs-query-input").value;
+    state.jobsLocation = document.getElementById("jobs-location-input").value;
+    state.jobsRoleFamily = document.getElementById("jobs-role-select").value;
+    state.jobsSeniority = document.getElementById("jobs-seniority-select").value;
+    state.jobsWorkMode = document.getElementById("jobs-workmode-select").value;
     state.jobsOffset = 0;
     try {
       await loadJobs();
@@ -932,8 +1203,16 @@ function wireEvents() {
   document.getElementById("jobs-clear-btn").addEventListener("click", async () => {
     document.getElementById("jobs-status-select").value = "active";
     document.getElementById("jobs-query-input").value = "";
+    document.getElementById("jobs-location-input").value = "";
+    document.getElementById("jobs-role-select").value = "";
+    document.getElementById("jobs-seniority-select").value = "";
+    document.getElementById("jobs-workmode-select").value = "";
     state.jobsStatus = "active";
     state.jobsQuery = "";
+    state.jobsLocation = "";
+    state.jobsRoleFamily = "";
+    state.jobsSeniority = "";
+    state.jobsWorkMode = "";
     state.jobsSkill = "";
     state.jobsOffset = 0;
     showAlert("");
@@ -982,6 +1261,16 @@ function wireEvents() {
 }
 
 async function init() {
+  populateSelect("market-role-select", ROLE_FAMILY_LABELS);
+  populateSelect("market-seniority-select", SENIORITY_LABELS);
+  populateSelect("market-workmode-select", WORK_MODE_LABELS);
+  populateSelect("readiness-role-select", ROLE_FAMILY_LABELS);
+  populateSelect("readiness-seniority-select", SENIORITY_LABELS);
+  populateSelect("readiness-workmode-select", WORK_MODE_LABELS);
+  populateSelect("jobs-role-select", ROLE_FAMILY_LABELS);
+  populateSelect("jobs-seniority-select", SENIORITY_LABELS);
+  populateSelect("jobs-workmode-select", WORK_MODE_LABELS);
+
   wireEvents();
   renderCategoryChips();
   renderSelectedSkillsTray();
