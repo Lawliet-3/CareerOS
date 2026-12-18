@@ -84,7 +84,19 @@ function el(tag, attrs = {}, ...children) {
     if (key === "className") {
       node.className = value;
     } else if (key === "style") {
-      node.setAttribute("style", String(value));
+      if (typeof value === "object") {
+        for (const [prop, val] of Object.entries(value)) {
+          node.style.setProperty(prop, String(val));
+        }
+      } else {
+        for (const decl of String(value).split(";")) {
+          const colon = decl.indexOf(":");
+          if (colon === -1) continue;
+          const prop = decl.slice(0, colon).trim();
+          const val = decl.slice(colon + 1).trim();
+          if (prop && val) node.style.setProperty(prop, val);
+        }
+      }
     } else if (key === "dataset") {
       for (const [dk, dv] of Object.entries(value)) {
         node.dataset[dk] = dv;
@@ -533,17 +545,17 @@ function renderMarketStats() {
       { className: "bar-track" },
       el("div", {
         className: "bar-seg-required",
-        style: `width: ${(pctWidth * reqRatio) / 100}%`,
+        style: { width: `${(pctWidth * reqRatio) / 100}%` },
         title: `Required: ${item.required_count}`,
       }),
       el("div", {
         className: "bar-seg-preferred",
-        style: `width: ${(pctWidth * prefRatio) / 100}%`,
+        style: { width: `${(pctWidth * prefRatio) / 100}%` },
         title: `Preferred: ${item.preferred_count}`,
       }),
       el("div", {
         className: "bar-seg-mentioned",
-        style: `width: ${(pctWidth * menRatio) / 100}%`,
+        style: { width: `${(pctWidth * menRatio) / 100}%` },
         title: `Mentioned: ${item.mentioned_count}`,
       })
     );
@@ -609,7 +621,7 @@ function renderTrends() {
       const heightPct = Math.max(Math.round(pt.frequency * 100), pt.job_count > 0 ? 12 : 4);
       return el("div", {
         className: "trend-bar",
-        style: `height: ${heightPct}%`,
+        style: { height: `${heightPct}%` },
         title: `${pt.bucket_start}: ${pt.job_count}/${pt.total_jobs} (${formatPct(pt.frequency)})`,
       });
     });
