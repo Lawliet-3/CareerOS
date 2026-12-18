@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from careeros.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, utc_now
+from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
 from careeros.models.skill import RequirementLevel, SkillCategory
 
 
@@ -81,6 +82,21 @@ class Job(UUIDPrimaryKeyMixin, Base):
     description_text: Mapped[str] = mapped_column(Text)
     application_url: Mapped[str] = mapped_column(String(2048))
     status: Mapped[JobStatus] = mapped_column(Enum(JobStatus, name="job_status", **enum_options))
+    work_mode: Mapped[WorkMode] = mapped_column(
+        Enum(WorkMode, name="work_mode", **enum_options),
+        default=WorkMode.UNKNOWN,
+        index=True,
+    )
+    seniority: Mapped[SeniorityLevel] = mapped_column(
+        Enum(SeniorityLevel, name="seniority_level", **enum_options),
+        default=SeniorityLevel.UNKNOWN,
+        index=True,
+    )
+    role_family: Mapped[RoleFamily] = mapped_column(
+        Enum(RoleFamily, name="role_family", **enum_options),
+        default=RoleFamily.OTHER,
+        index=True,
+    )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

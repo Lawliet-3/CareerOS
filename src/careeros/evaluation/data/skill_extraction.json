@@ -107,5 +107,315 @@
       {"skill_slug": "docker", "requirement": "preferred"},
       {"skill_slug": "kubernetes", "requirement": "mentioned"}
     ]
+  },
+  {
+    "id": "markdown_headings_and_offer_reset",
+    "text": "### What you'll bring:\nPython\nPostgreSQL\n**Nice to haves**\nDocker\n### What we offer\nExplore AWS and Rust during hack weeks.",
+    "expected": [
+      {"skill_slug": "python", "requirement": "required"},
+      {"skill_slug": "postgresql", "requirement": "required"},
+      {"skill_slug": "docker", "requirement": "preferred"},
+      {"skill_slug": "aws", "requirement": "mentioned"},
+      {"skill_slug": "rust", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "go_and_rust_systems",
+    "text": "What you'll bring:\nProduction Go and Rust services.\nExperience with gRPC and microservices.",
+    "expected": [
+      {"skill_slug": "golang", "requirement": "required"},
+      {"skill_slug": "rust", "requirement": "required"},
+      {"skill_slug": "grpc", "requirement": "required"},
+      {"skill_slug": "system-design", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "negative_go_phrases",
+    "text": "Go-to-market teams will go to market quickly and go live next quarter.",
+    "expected": []
+  },
+  {
+    "id": "negative_rest_english",
+    "text": "Collaborate closely with the rest of the engineering organization.",
+    "expected": []
+  },
+  {
+    "id": "positive_rest_uppercase",
+    "text": "Design and maintain public REST APIs with FastAPI.",
+    "expected": [
+      {"skill_slug": "rest-api", "requirement": "mentioned"},
+      {"skill_slug": "fastapi", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "negative_swift_spark_helm_rails_express",
+    "text": "We value swift execution to spark customer growth while keeping teams at the helm without going off the rails so users can express ideas.",
+    "expected": []
+  },
+  {
+    "id": "negative_filenames",
+    "text": "Run python3 or inspect script.py, bundle.js, and client.ts in CI.",
+    "expected": [
+      {"skill_slug": "python", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "negated_requirement_standalone",
+    "text": "No prior Kubernetes experience is required.",
+    "expected": [
+      {"skill_slug": "kubernetes", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "negated_requirement_inside_section",
+    "text": "Requirements:\nStrong Python.\nNo prior Kubernetes experience is required.\nDocker is not mandatory.",
+    "expected": [
+      {"skill_slug": "python", "requirement": "required"},
+      {"skill_slug": "kubernetes", "requirement": "mentioned"},
+      {"skill_slug": "docker", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "optional_keyword_preferred",
+    "text": "GraphQL experience is optional.",
+    "expected": [
+      {"skill_slug": "graphql", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "java_vs_javascript_distinction",
+    "text": "Required qualifications:\nJava and Spring Boot backend.\nPreferred skills:\nJavaScript",
+    "expected": [
+      {"skill_slug": "java", "requirement": "required"},
+      {"skill_slug": "spring-boot", "requirement": "required"},
+      {"skill_slug": "javascript", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "cpp_and_csharp",
+    "text": "Strong proficiency in C/C++ and C# is required.",
+    "expected": [
+      {"skill_slug": "cpp", "requirement": "required"},
+      {"skill_slug": "csharp", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "mobile_swift_kotlin",
+    "text": "Build native mobile apps using Swift on iOS and Kotlin on Android.",
+    "expected": [
+      {"skill_slug": "swift", "requirement": "mentioned"},
+      {"skill_slug": "kotlin", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "ruby_on_rails_stack",
+    "text": "What you bring:\nRuby on Rails\nPostgreSQL\nRedis",
+    "expected": [
+      {"skill_slug": "ruby", "requirement": "required"},
+      {"skill_slug": "rails", "requirement": "required"},
+      {"skill_slug": "postgresql", "requirement": "required"},
+      {"skill_slug": "redis", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "rails_case_sensitive",
+    "text": "Experience with Rails is preferred.",
+    "expected": [
+      {"skill_slug": "rails", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "data_engineering_spark_airflow_dbt",
+    "text": "Qualifications:\nPySpark\nApache Airflow\ndbt\nSnowflake",
+    "expected": [
+      {"skill_slug": "apache-spark", "requirement": "required"},
+      {"skill_slug": "airflow", "requirement": "required"},
+      {"skill_slug": "dbt", "requirement": "required"},
+      {"skill_slug": "snowflake", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "spark_case_sensitive",
+    "text": "Experience with Spark and BigQuery for data modeling is required.",
+    "expected": [
+      {"skill_slug": "apache-spark", "requirement": "required"},
+      {"skill_slug": "bigquery", "requirement": "required"},
+      {"skill_slug": "data-modeling", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "kafka_and_clickhouse",
+    "text": "Stream events through Kafka into ClickHouse and DynamoDB.",
+    "expected": [
+      {"skill_slug": "apache-kafka", "requirement": "mentioned"},
+      {"skill_slug": "clickhouse", "requirement": "mentioned"},
+      {"skill_slug": "dynamodb", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "node_express_vue_angular",
+    "text": "Frontend and API work with Node.js, Express.js, Vue.js, and Angular.",
+    "expected": [
+      {"skill_slug": "nodejs", "requirement": "mentioned"},
+      {"skill_slug": "express", "requirement": "mentioned"},
+      {"skill_slug": "vue", "requirement": "mentioned"},
+      {"skill_slug": "angular", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "django_flask_mysql_mongo",
+    "text": "Migrate legacy Django and Flask apps from MySQL to MongoDB.",
+    "expected": [
+      {"skill_slug": "django", "requirement": "mentioned"},
+      {"skill_slug": "flask", "requirement": "mentioned"},
+      {"skill_slug": "mysql", "requirement": "mentioned"},
+      {"skill_slug": "mongodb", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "devops_monitoring_helm_gha",
+    "text": "Basic qualifications:\nLinux\nGitHub Actions\nPrometheus\nGrafana\nBonus points:\nHelm",
+    "expected": [
+      {"skill_slug": "linux", "requirement": "required"},
+      {"skill_slug": "github-actions", "requirement": "required"},
+      {"skill_slug": "prometheus", "requirement": "required"},
+      {"skill_slug": "grafana", "requirement": "required"},
+      {"skill_slug": "helm", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "cloud_gcp_azure_cloudflare",
+    "text": "Deploy multi-region workloads across GCP, Azure, and Cloudflare Workers.",
+    "expected": [
+      {"skill_slug": "gcp", "requirement": "mentioned"},
+      {"skill_slug": "azure", "requirement": "mentioned"},
+      {"skill_slug": "cloudflare", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "ml_frameworks_and_hf",
+    "text": "Hands-on experience with PyTorch, TensorFlow, and Hugging Face is required.",
+    "expected": [
+      {"skill_slug": "pytorch", "requirement": "required"},
+      {"skill_slug": "tensorflow", "requirement": "required"},
+      {"skill_slug": "hugging-face", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "fine_tuning_and_mlops",
+    "text": "Lead LoRA fine-tuning and vLLM model serving pipelines.",
+    "expected": [
+      {"skill_slug": "fine-tuning", "requirement": "mentioned"},
+      {"skill_slug": "mlops", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "computer_vision_and_nlp",
+    "text": "Who you are:\nExpertise in computer vision, OpenCV, and NLP.",
+    "expected": [
+      {"skill_slug": "computer-vision", "requirement": "required"},
+      {"skill_slug": "nlp", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "appsec_and_search",
+    "text": "Harden OAuth and RBAC controls alongside Elasticsearch indexing.",
+    "expected": [
+      {"skill_slug": "security", "requirement": "mentioned"},
+      {"skill_slug": "elasticsearch", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "scala_and_data_engineering",
+    "text": "Experience with Scala and data pipelines is preferred.",
+    "expected": [
+      {"skill_slug": "scala", "requirement": "preferred"},
+      {"skill_slug": "data-engineering", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "langchain_langgraph_pydantic",
+    "text": "Build structured agents with Pydantic, LangChain, and LangGraph.",
+    "expected": [
+      {"skill_slug": "pydantic", "requirement": "mentioned"},
+      {"skill_slug": "langchain", "requirement": "mentioned"},
+      {"skill_slug": "langgraph", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "cicd_testing_agile",
+    "text": "Practice CI/CD, automated unit testing with pytest, and Scrum.",
+    "expected": [
+      {"skill_slug": "cicd", "requirement": "mentioned"},
+      {"skill_slug": "testing", "requirement": "mentioned"},
+      {"skill_slug": "agile", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "scikit_and_deep_learning",
+    "text": "Knowledge of scikit-learn and deep learning is required.",
+    "expected": [
+      {"skill_slug": "scikit-learn", "requirement": "required"},
+      {"skill_slug": "deep-learning", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "realistic_greenhouse_ai_posting",
+    "text": "About the team\nWe ship reliable AI products with Python.\nWhat you'll bring\nStrong Python and SQL\nExperience with Large Language Models and RAG\nEven better if\nKubernetes and Observability\nCompensation\nCompetitive salary and Terraform lab stipend.",
+    "expected": [
+      {"skill_slug": "python", "requirement": "required"},
+      {"skill_slug": "sql", "requirement": "required"},
+      {"skill_slug": "large-language-models", "requirement": "required"},
+      {"skill_slug": "rag", "requirement": "required"},
+      {"skill_slug": "kubernetes", "requirement": "preferred"},
+      {"skill_slug": "observability", "requirement": "preferred"},
+      {"skill_slug": "terraform", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "realistic_lever_backend_posting",
+    "text": "In this role you will\nScale distributed systems written in Go.\nCore requirements\nGo\nPostgreSQL\nRedis\nBonus points\nPrometheus\nPerks & benefits\nRemote stipend.",
+    "expected": [
+      {"skill_slug": "system-design", "requirement": "mentioned"},
+      {"skill_slug": "golang", "requirement": "required"},
+      {"skill_slug": "postgresql", "requirement": "required"},
+      {"skill_slug": "redis", "requirement": "required"},
+      {"skill_slug": "prometheus", "requirement": "preferred"}
+    ]
+  },
+  {
+    "id": "realistic_ashby_ml_posting",
+    "text": "Tech stack:\nPyTorch, Docker, AWS.\nYour background:\nMachine Learning\nMLOps\nPreferred experience:\nFine-Tuning\nEqual opportunity:\nWe welcome all applicants regardless of Terraform or Kafka familiarity.",
+    "expected": [
+      {"skill_slug": "pytorch", "requirement": "mentioned"},
+      {"skill_slug": "docker", "requirement": "mentioned"},
+      {"skill_slug": "aws", "requirement": "mentioned"},
+      {"skill_slug": "machine-learning", "requirement": "required"},
+      {"skill_slug": "mlops", "requirement": "required"},
+      {"skill_slug": "fine-tuning", "requirement": "preferred"},
+      {"skill_slug": "terraform", "requirement": "mentioned"},
+      {"skill_slug": "apache-kafka", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "clause_scoping_mixed_requirements",
+    "text": "Python is required; Docker is preferred; you don't need Helm experience.",
+    "expected": [
+      {"skill_slug": "python", "requirement": "required"},
+      {"skill_slug": "docker", "requirement": "preferred"},
+      {"skill_slug": "helm", "requirement": "mentioned"}
+    ]
+  },
+  {
+    "id": "repeated_skill_strongest_wins",
+    "text": "Benefits:\nExplore Go on Fridays.\nNice to have:\nGo\nRequirements:\n3+ years building Go services.",
+    "expected": [
+      {"skill_slug": "golang", "requirement": "required"}
+    ]
+  },
+  {
+    "id": "negative_uppercase_go_to_market",
+    "text": "Partner with Go-to-Market leadership on quarterly planning.",
+    "expected": []
   }
 ]

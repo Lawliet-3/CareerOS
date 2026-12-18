@@ -1,7 +1,38 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+
+
+class WorkMode(StrEnum):
+    REMOTE = "remote"
+    HYBRID = "hybrid"
+    ONSITE = "onsite"
+    UNKNOWN = "unknown"
+
+
+class SeniorityLevel(StrEnum):
+    INTERN = "intern"
+    JUNIOR = "junior"
+    MID = "mid"
+    SENIOR = "senior"
+    STAFF_PLUS = "staff_plus"
+    LEAD_MANAGER = "lead_manager"
+    UNKNOWN = "unknown"
+
+
+class RoleFamily(StrEnum):
+    AI_ML = "ai_ml"
+    DATA = "data"
+    BACKEND = "backend"
+    FRONTEND = "frontend"
+    FULLSTACK = "fullstack"
+    DEVOPS_INFRA = "devops_infra"
+    SECURITY = "security"
+    MOBILE = "mobile"
+    SOFTWARE = "software"
+    OTHER = "other"
 
 
 class CollectedJob(BaseModel):
