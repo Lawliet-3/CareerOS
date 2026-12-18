@@ -22,7 +22,7 @@ from careeros.services.job_skill_service import JobSkillService, SkillExtraction
 class SourceSpec(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    source_type: Literal["greenhouse", "lever", "ashby"]
+    source_type: Literal["greenhouse", "lever", "ashby", "smartrecruiters", "workable"]
     source_key: str = Field(min_length=1, max_length=255)
     company_name: str | None = None
     region: Literal["us", "eu"] = "us"
@@ -168,35 +168,48 @@ class SourceSyncService:
     async def _resolve_collectors(
         self, specs: Sequence[SourceSpec] | None
     ) -> list[tuple[str, str, JobCollector]]:
+        async with self._session_factory() as session:
+            all_sources = list(
+                await session.scalars(
+                    select(JobSource).order_by(JobSource.source_type, JobSource.source_key)
+                )
+            )
+        cache_by_key = {
+            (src.source_type, src.source_key): (src.last_etag, src.last_modified_header)
+            for src in all_sources
+        }
+
         if specs is not None:
             resolved: list[tuple[str, str, JobCollector]] = []
             for spec in specs:
+                cached_etag, cached_last_modified = cache_by_key.get(
+                    (spec.source_type, spec.source_key.strip().casefold()),
+                    (None, None),
+                )
                 collector = self._collector_factory(
                     spec.source_type,
                     spec.source_key,
                     company_name=spec.company_name,
                     region=spec.region,
+                    etag=cached_etag,
+                    last_modified=cached_last_modified,
                     timeout_seconds=self._timeout_seconds,
                 )
                 resolved.append((collector.source_type, collector.source_key, collector))
             return resolved
 
-        async with self._session_factory() as session:
-            sources = list(
-                await session.scalars(
-                    select(JobSource)
-                    .where(JobSource.is_enabled.is_(True))
-                    .order_by(JobSource.source_type, JobSource.source_key)
-                )
-            )
         resolved = []
-        for source in sources:
+        for source in all_sources:
+            if not source.is_enabled:
+                continue
             company_name = source.display_name if source.display_name != source.source_key else None
             collector = self._collector_factory(
                 source.source_type,
                 source.source_key,
                 company_name=company_name,
                 base_url=source.base_url,
+                etag=source.last_etag,
+                last_modified=source.last_modified_header,
                 timeout_seconds=self._timeout_seconds,
             )
             resolved.append((collector.source_type, collector.source_key, collector))

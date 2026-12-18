@@ -5,12 +5,18 @@
     {"source_type": "greenhouse", "source_key": "figma", "company_name": "Figma"},
     {"source_type": "greenhouse", "source_key": "cloudflare", "company_name": "Cloudflare"},
     {"source_type": "greenhouse", "source_key": "databricks", "company_name": "Databricks"},
+    {"source_type": "greenhouse", "source_key": "gitlab", "company_name": "GitLab"},
     {"source_type": "ashby", "source_key": "linear", "company_name": "Linear"},
     {"source_type": "ashby", "source_key": "notion", "company_name": "Notion"},
     {"source_type": "ashby", "source_key": "ramp", "company_name": "Ramp"},
     {"source_type": "ashby", "source_key": "openai", "company_name": "OpenAI"},
     {"source_type": "ashby", "source_key": "vercel", "company_name": "Vercel"},
     {"source_type": "lever", "source_key": "palantir", "company_name": "Palantir", "region": "us"},
-    {"source_type": "lever", "source_key": "spotify", "company_name": "Spotify", "region": "us"}
+    {"source_type": "lever", "source_key": "spotify", "company_name": "Spotify", "region": "us"},
+    {"source_type": "lever", "source_key": "canva", "company_name": "Canva", "region": "us"},
+    {"source_type": "smartrecruiters", "source_key": "Wise", "company_name": "Wise"},
+    {"source_type": "smartrecruiters", "source_key": "Visa", "company_name": "Visa"},
+    {"source_type": "workable", "source_key": "canonical", "company_name": "Canonical"},
+    {"source_type": "workable", "source_key": "automattic", "company_name": "Automattic"}
   ]
 }

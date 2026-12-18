@@ -26,6 +26,7 @@ services:
       CAREEROS_LOG_LEVEL: INFO
       CAREEROS_LOG_JSON: "true"
       CAREEROS_HTTP_TIMEOUT_SECONDS: 20
+      CAREEROS_RATE_LIMIT_REQUESTS: 120
     ports:
       - "8000:8000"
     healthcheck:
@@ -40,6 +41,20 @@ services:
       timeout: 5s
       start_period: 15s
       retries: 5
+
+  worker:
+    build: .
+    profiles: ["worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CAREEROS_ENVIRONMENT: production
+      CAREEROS_DATABASE_URL: postgresql+asyncpg://careeros:careeros@db:5432/careeros
+      CAREEROS_LOG_LEVEL: INFO
+      CAREEROS_LOG_JSON: "true"
+      CAREEROS_HTTP_TIMEOUT_SECONDS: 20
+    command: ["sh", "-c", "alembic upgrade head && careeros seed-skills && careeros run-scheduler --interval-minutes 360"]
 
 volumes:
   careeros_postgres_data:

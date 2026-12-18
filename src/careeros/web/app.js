@@ -59,6 +59,7 @@ const state = {
   selectedSkills: new Map(),
   catalogSearch: "",
   readinessResult: null,
+  roadmapResult: null,
   transitionResult: null,
   jobsStatus: "active",
   jobsQuery: "",
@@ -67,9 +68,13 @@ const state = {
   jobsSeniority: "",
   jobsWorkMode: "",
   jobsSkill: "",
+  jobsDeduplicate: false,
   jobsOffset: 0,
   jobsLimit: 20,
   jobsTotal: 0,
+  compCurrency: "USD",
+  compNormalize: false,
+  adminApiKey: "",
 };
 
 function el(tag, attrs = {}, ...children) {
@@ -79,7 +84,19 @@ function el(tag, attrs = {}, ...children) {
     if (key === "className") {
       node.className = value;
     } else if (key === "style") {
-      node.setAttribute("style", String(value));
+      if (typeof value === "object") {
+        for (const [prop, val] of Object.entries(value)) {
+          node.style.setProperty(prop, String(val));
+        }
+      } else {
+        for (const decl of String(value).split(";")) {
+          const colon = decl.indexOf(":");
+          if (colon === -1) continue;
+          const prop = decl.slice(0, colon).trim();
+          const val = decl.slice(colon + 1).trim();
+          if (prop && val) node.style.setProperty(prop, val);
+        }
+      }
     } else if (key === "dataset") {
       for (const [dk, dv] of Object.entries(value)) {
         node.dataset[dk] = dv;
@@ -158,6 +175,149 @@ function formatDate(iso) {
     month: "short",
     day: "numeric",
   });
+}
+
+function csvCell(value) {
+  let str = value === null || value === undefined ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildShareUrl() {
+  const params = new URLSearchParams();
+  if (state.marketQuery.trim()) params.set("mq", state.marketQuery.trim());
+  if (state.marketCategory) params.set("mcat", state.marketCategory);
+  if (state.marketRoleFamily) params.set("mrole", state.marketRoleFamily);
+  if (state.marketSeniority) params.set("msen", state.marketSeniority);
+  if (state.marketWorkMode) params.set("mwm", state.marketWorkMode);
+  if (state.compCurrency && state.compCurrency !== "USD") params.set("ccy", state.compCurrency);
+  if (state.compNormalize) params.set("cnorm", "1");
+
+  const rQuery = document.getElementById("readiness-query-input")?.value.trim() || "";
+  const rRole = document.getElementById("readiness-role-select")?.value || "";
+  const rSen = document.getElementById("readiness-seniority-select")?.value || "";
+  const rWm = document.getElementById("readiness-workmode-select")?.value || "";
+  if (rQuery) params.set("rq", rQuery);
+  if (rRole) params.set("rrole", rRole);
+  if (rSen) params.set("rsen", rSen);
+  if (rWm) params.set("rwm", rWm);
+  if (state.selectedSkills.size > 0) {
+    params.set(
+      "rskills",
+      Array.from(state.selectedSkills.entries())
+        .map(([k, label]) => (k.startsWith("raw:") ? label : k))
+        .join(",")
+    );
+  }
+
+  if (state.jobsStatus && state.jobsStatus !== "active") params.set("jstat", state.jobsStatus);
+  if (state.jobsQuery.trim()) params.set("jq", state.jobsQuery.trim());
+  if (state.jobsLocation.trim()) params.set("jloc", state.jobsLocation.trim());
+  if (state.jobsRoleFamily) params.set("jrole", state.jobsRoleFamily);
+  if (state.jobsSeniority) params.set("jsen", state.jobsSeniority);
+  if (state.jobsWorkMode) params.set("jwm", state.jobsWorkMode);
+  if (state.jobsSkill) params.set("jskill", state.jobsSkill);
+  if (state.jobsDeduplicate) params.set("jdedup", "1");
+
+  const qs = params.toString();
+  return `${window.location.pathname}${qs ? `?${qs}` : ""}#${state.activeTab}`;
+}
+
+function syncUrlState() {
+  window.history.replaceState(null, "", buildShareUrl());
+}
+
+function hydrateStateFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const setVal = (id, val) => {
+    const node = document.getElementById(id);
+    if (node && val !== null) node.value = val;
+  };
+
+  if (params.get("mq")) {
+    state.marketQuery = params.get("mq");
+    setVal("market-query-input", state.marketQuery);
+  }
+  if (params.get("mcat")) state.marketCategory = params.get("mcat");
+  if (params.get("mrole")) {
+    state.marketRoleFamily = params.get("mrole");
+    setVal("market-role-select", state.marketRoleFamily);
+  }
+  if (params.get("msen")) {
+    state.marketSeniority = params.get("msen");
+    setVal("market-seniority-select", state.marketSeniority);
+  }
+  if (params.get("mwm")) {
+    state.marketWorkMode = params.get("mwm");
+    setVal("market-workmode-select", state.marketWorkMode);
+  }
+  if (params.get("ccy")) {
+    state.compCurrency = params.get("ccy").toUpperCase();
+    setVal("comp-currency-select", state.compCurrency);
+  }
+  if (params.get("cnorm") === "1") {
+    state.compNormalize = true;
+    const cb = document.getElementById("comp-normalize-checkbox");
+    if (cb) cb.checked = true;
+  }
+
+  setVal("readiness-query-input", params.get("rq"));
+  setVal("readiness-role-select", params.get("rrole"));
+  setVal("readiness-seniority-select", params.get("rsen"));
+  setVal("readiness-workmode-select", params.get("rwm"));
+  if (params.get("rskills")) {
+    for (const term of params.get("rskills").split(",").map((s) => s.trim()).filter(Boolean)) {
+      state.selectedSkills.set(term, term);
+    }
+  }
+
+  if (params.get("jstat")) {
+    state.jobsStatus = params.get("jstat");
+    setVal("jobs-status-select", state.jobsStatus);
+  }
+  if (params.get("jq")) {
+    state.jobsQuery = params.get("jq");
+    setVal("jobs-query-input", state.jobsQuery);
+  }
+  if (params.get("jloc")) {
+    state.jobsLocation = params.get("jloc");
+    setVal("jobs-location-input", state.jobsLocation);
+  }
+  if (params.get("jrole")) {
+    state.jobsRoleFamily = params.get("jrole");
+    setVal("jobs-role-select", state.jobsRoleFamily);
+  }
+  if (params.get("jsen")) {
+    state.jobsSeniority = params.get("jsen");
+    setVal("jobs-seniority-select", state.jobsSeniority);
+  }
+  if (params.get("jwm")) {
+    state.jobsWorkMode = params.get("jwm");
+    setVal("jobs-workmode-select", state.jobsWorkMode);
+  }
+  if (params.get("jskill")) state.jobsSkill = params.get("jskill");
+  if (params.get("jdedup") === "1") {
+    state.jobsDeduplicate = true;
+    const dedupCb = document.getElementById("jobs-dedup-checkbox");
+    if (dedupCb) dedupCb.checked = true;
+  }
 }
 
 function populateSelect(id, options) {
@@ -242,9 +402,7 @@ function setActiveTab(tabName) {
     panel.hidden = !isSelected;
     panel.classList.toggle("is-active", isSelected);
   }
-  if (window.location.hash !== `#${nextTab}`) {
-    window.history.replaceState(null, "", `#${nextTab}`);
-  }
+  syncUrlState();
 }
 
 function renderSummaryStrip() {
@@ -387,17 +545,17 @@ function renderMarketStats() {
       { className: "bar-track" },
       el("div", {
         className: "bar-seg-required",
-        style: `width: ${(pctWidth * reqRatio) / 100}%`,
+        style: { width: `${(pctWidth * reqRatio) / 100}%` },
         title: `Required: ${item.required_count}`,
       }),
       el("div", {
         className: "bar-seg-preferred",
-        style: `width: ${(pctWidth * prefRatio) / 100}%`,
+        style: { width: `${(pctWidth * prefRatio) / 100}%` },
         title: `Preferred: ${item.preferred_count}`,
       }),
       el("div", {
         className: "bar-seg-mentioned",
-        style: `width: ${(pctWidth * menRatio) / 100}%`,
+        style: { width: `${(pctWidth * menRatio) / 100}%` },
         title: `Mentioned: ${item.mentioned_count}`,
       })
     );
@@ -463,7 +621,7 @@ function renderTrends() {
       const heightPct = Math.max(Math.round(pt.frequency * 100), pt.job_count > 0 ? 12 : 4);
       return el("div", {
         className: "trend-bar",
-        style: `height: ${heightPct}%`,
+        style: { height: `${heightPct}%` },
         title: `${pt.bucket_start}: ${pt.job_count}/${pt.total_jobs} (${formatPct(pt.frequency)})`,
       });
     });
@@ -493,10 +651,16 @@ function renderTrends() {
 function renderCompensation() {
   const root = document.getElementById("compensation-list");
   const meta = document.getElementById("compensation-meta");
+  const heading = document.getElementById("compensation-heading");
+  const ccy = state.compCurrency || "USD";
+  const normLabel = state.compNormalize ? " (FX-normalized across all currencies)" : "";
+  if (heading) {
+    heading.textContent = `Annual Compensation by Skill (${ccy})`;
+  }
   root.replaceChildren();
 
   if (state.compensation.length === 0) {
-    meta.textContent = "No disclosed yearly USD salary ranges match the current filter.";
+    meta.textContent = `No disclosed yearly ${ccy} salary ranges match the current filter.`;
     root.append(
       el(
         "p",
@@ -507,7 +671,7 @@ function renderCompensation() {
     return;
   }
 
-  meta.textContent = `Median yearly USD salary bands across ${state.compensation.length} observed skills.`;
+  meta.textContent = `Median yearly ${ccy} salary bands${normLabel} across ${state.compensation.length} observed skills.`;
   root.append(
     el(
       "div",
@@ -1182,25 +1346,129 @@ function renderJobsList(jobs) {
   }
 }
 
+function renderRoadmapResults() {
+  const root = document.getElementById("roadmap-results");
+  if (!root) return;
+  root.replaceChildren();
+  const data = state.roadmapResult;
+  if (!data) return;
+
+  const subline = data.baseline_median_salary
+    ? `Ranked by demand, required weight, co-occurrence with your skills, and salary lift (baseline median: ${formatMoney(data.baseline_median_salary, data.currency)}).`
+    : "Ranked by market demand, requirement weight, and co-occurrence with your skills.";
+
+  root.append(
+    el(
+      "div",
+      { className: "surface-card" },
+      el("h3", {}, "Prioritized Learning Roadmap"),
+      el("p", { className: "muted-text" }, subline),
+      data.items.length > 0
+        ? el(
+            "div",
+            { className: "gap-list" },
+            data.items.map((item) =>
+              el(
+                "div",
+                { className: "gap-item" },
+                el(
+                  "div",
+                  { className: "gap-item-head" },
+                  el(
+                    "div",
+                    {},
+                    el("strong", {}, item.name),
+                    " ",
+                    el(
+                      "span",
+                      { className: "skill-row-category" },
+                      CATEGORY_LABELS[item.category] || item.category
+                    )
+                  ),
+                  el(
+                    "div",
+                    { className: "gap-metrics" },
+                    el(
+                      "span",
+                      { className: "badge roadmap-score-badge" },
+                      `Priority ${item.priority_score}`
+                    ),
+                    el(
+                      "span",
+                      { className: "badge badge-gap" },
+                      `${formatPct(item.demand_frequency)} of roles`
+                    ),
+                    item.estimated_salary_lift !== null && item.estimated_salary_lift > 0
+                      ? el(
+                          "span",
+                          { className: "badge badge-required" },
+                          `+${formatMoney(item.estimated_salary_lift, item.currency)} lift`
+                        )
+                      : null,
+                    item.paired_user_skills.length > 0
+                      ? el(
+                          "span",
+                          { className: "badge badge-preferred" },
+                          `Pairs with ${item.paired_user_skills.join(", ")}`
+                        )
+                      : null
+                  )
+                ),
+                el("p", { className: "roadmap-rationale" }, item.rationale)
+              )
+            )
+          )
+        : el("p", { className: "muted-text" }, "No missing skills remain in this cohort.")
+    )
+  );
+}
+
 function renderOpsTables() {
   const sourcesBody = document.getElementById("ops-sources-body");
   sourcesBody.replaceChildren();
   if (state.sources.length === 0) {
     sourcesBody.append(
-      el("tr", {}, el("td", { colSpan: 6, className: "muted-text" }, "No sources recorded yet."))
+      el("tr", {}, el("td", { colSpan: 8, className: "muted-text" }, "No sources recorded yet."))
     );
   } else {
     for (const src of state.sources) {
+      const cacheLabel = src.last_etag
+        ? "ETag cached"
+        : src.last_modified_header
+          ? "Last-Modified"
+          : "—";
       sourcesBody.append(
         el(
           "tr",
           {},
-          el("td", {}, el("strong", {}, src.display_name), " ", el("span", { className: "muted-text" }, `(${src.source_key})`)),
+          el(
+            "td",
+            {},
+            el("strong", {}, src.display_name),
+            " ",
+            el("span", { className: "muted-text" }, `(${src.source_key})`)
+          ),
           el("td", {}, src.source_type),
           el("td", {}, String(src.active_job_count)),
           el("td", {}, src.is_enabled ? "Yes" : "No"),
+          el("td", {}, cacheLabel),
           el("td", {}, src.last_run_status || "—"),
-          el("td", {}, src.last_run_finished_at ? formatDate(src.last_run_finished_at) : "—")
+          el("td", {}, src.last_run_finished_at ? formatDate(src.last_run_finished_at) : "—"),
+          el(
+            "td",
+            {},
+            el(
+              "button",
+              {
+                type: "button",
+                className: "text-btn",
+                onClick: async () => {
+                  await toggleSourceEnabled(src.id, !src.is_enabled);
+                },
+              },
+              src.is_enabled ? "Disable" : "Enable"
+            )
+          )
         )
       );
     }
@@ -1378,7 +1646,11 @@ async function loadTrends() {
 }
 
 async function loadCompensation() {
-  const params = new URLSearchParams({ currency: "USD", limit: "15" });
+  const currency = state.compCurrency || "USD";
+  const params = new URLSearchParams({ currency, limit: "15" });
+  if (state.compNormalize) {
+    params.set("normalize_currency", "true");
+  }
   if (state.marketQuery.trim().length >= 2) {
     params.set("query", state.marketQuery.trim());
   }
@@ -1420,6 +1692,7 @@ async function loadMarketStats() {
   state.marketStats = stats;
   renderMarketStats();
   renderSummaryStrip();
+  syncUrlState();
 }
 
 async function loadJobs() {
@@ -1446,18 +1719,31 @@ async function loadJobs() {
   if (state.jobsSkill) {
     params.set("skill", state.jobsSkill);
   }
+  if (state.jobsDeduplicate) {
+    params.set("deduplicate", "true");
+  }
   const { data: jobs, headers } = await fetchJsonWithMeta(`/v1/jobs?${params.toString()}`);
   const headerTotal = Number(headers.get("X-Total-Count"));
   state.jobsTotal = Number.isFinite(headerTotal) ? headerTotal : jobs.length;
   renderJobsList(jobs);
+  syncUrlState();
+}
+
+function selectedSkillsList() {
+  return Array.from(state.selectedSkills.entries()).map(([key, label]) =>
+    key.startsWith("raw:") ? label : key
+  );
+}
+
+function enableReadinessExport() {
+  const btn = document.getElementById("export-readiness-json-btn");
+  if (btn) btn.disabled = false;
 }
 
 async function runReadinessAnalysis() {
   addSkillTermsFromInput();
   const payload = {
-    skills: Array.from(state.selectedSkills.entries()).map(([key, label]) =>
-      key.startsWith("raw:") ? label : key
-    ),
+    skills: selectedSkillsList(),
     query: document.getElementById("readiness-query-input").value.trim() || null,
     role_family: document.getElementById("readiness-role-select").value || null,
     seniority: document.getElementById("readiness-seniority-select").value || null,
@@ -1468,7 +1754,9 @@ async function runReadinessAnalysis() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  enableReadinessExport();
   renderReadinessResults();
+  syncUrlState();
 }
 
 async function runResumeTextReadiness() {
@@ -1480,9 +1768,7 @@ async function runResumeTextReadiness() {
   addSkillTermsFromInput();
   const payload = {
     resume_text: resumeText,
-    extra_skills: Array.from(state.selectedSkills.entries()).map(([key, label]) =>
-      key.startsWith("raw:") ? label : key
-    ),
+    extra_skills: selectedSkillsList(),
     query: document.getElementById("readiness-query-input").value.trim() || null,
     role_family: document.getElementById("readiness-role-select").value || null,
     seniority: document.getElementById("readiness-seniority-select").value || null,
@@ -1494,12 +1780,73 @@ async function runResumeTextReadiness() {
     body: JSON.stringify(payload),
   });
   state.readinessResult = data;
+  enableReadinessExport();
   for (const sk of data.extracted_from_text || []) {
     state.selectedSkills.set(sk.slug, sk.name);
   }
   renderSelectedSkillsTray();
   renderCatalogPicker();
   renderReadinessResults();
+  syncUrlState();
+}
+
+async function runResumeFileUpload() {
+  const input = document.getElementById("resume-file-input");
+  const file = input?.files?.[0];
+  if (!file) {
+    showAlert("Please select a .pdf, .docx, .txt, or .md resume file to upload.");
+    return;
+  }
+  addSkillTermsFromInput();
+  const formData = new FormData();
+  formData.append("file", file);
+  const extra = selectedSkillsList();
+  if (extra.length > 0) {
+    formData.append("extra_skills", extra.join(","));
+  }
+  const query = document.getElementById("readiness-query-input").value.trim();
+  const role = document.getElementById("readiness-role-select").value;
+  const seniority = document.getElementById("readiness-seniority-select").value;
+  const workMode = document.getElementById("readiness-workmode-select").value;
+  if (query) formData.append("query", query);
+  if (role) formData.append("role_family", role);
+  if (seniority) formData.append("seniority", seniority);
+  if (workMode) formData.append("work_mode", workMode);
+
+  const data = await fetchJson("/v1/readiness/from-file", {
+    method: "POST",
+    body: formData,
+  });
+  state.readinessResult = data;
+  enableReadinessExport();
+  for (const sk of data.extracted_from_text || []) {
+    state.selectedSkills.set(sk.slug, sk.name);
+  }
+  renderSelectedSkillsTray();
+  renderCatalogPicker();
+  renderReadinessResults();
+  syncUrlState();
+}
+
+async function runLearningRoadmap() {
+  addSkillTermsFromInput();
+  const payload = {
+    skills: selectedSkillsList(),
+    query: document.getElementById("readiness-query-input").value.trim() || null,
+    role_family: document.getElementById("readiness-role-select").value || null,
+    seniority: document.getElementById("readiness-seniority-select").value || null,
+    work_mode: document.getElementById("readiness-workmode-select").value || null,
+    currency: state.compCurrency || "USD",
+    normalize_currency: true,
+    limit: 10,
+  };
+  state.roadmapResult = await fetchJson("/v1/readiness/roadmap", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  enableReadinessExport();
+  renderRoadmapResults();
 }
 
 async function runRoleTransition() {
@@ -1522,13 +1869,209 @@ async function runRoleTransition() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  const exportBtn = document.getElementById("export-transitions-csv-btn");
+  if (exportBtn) exportBtn.disabled = false;
   renderTransitionsResults();
+}
+
+function adminHeaders() {
+  const key = (
+    document.getElementById("ops-admin-key-input")?.value || state.adminApiKey || ""
+  ).trim();
+  state.adminApiKey = key;
+  if (!key) {
+    throw new Error("Enter the Admin API key first under Admin Source Controls.");
+  }
+  return { "Content-Type": "application/json", "X-API-Key": key };
+}
+
+async function toggleSourceEnabled(sourceId, nextEnabled) {
+  showAlert("");
+  try {
+    await fetchJson(`/v1/sources/${encodeURIComponent(sourceId)}`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+      body: JSON.stringify({ is_enabled: nextEnabled }),
+    });
+    await loadSourcesAndCatalog();
+  } catch (err) {
+    showAlert(err.message);
+  }
+}
+
+async function addAdminSource() {
+  const sourceType = document.getElementById("admin-source-type").value;
+  const sourceKey = document.getElementById("admin-source-key").value.trim();
+  const companyName = document.getElementById("admin-company-name").value.trim() || null;
+  if (!sourceKey) {
+    showAlert("Board token / slug is required.");
+    return;
+  }
+  const output = document.getElementById("admin-sync-output");
+  output.textContent = "Saving source…";
+  const saved = await fetchJson("/v1/sources", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({
+      source_type: sourceType,
+      source_key: sourceKey,
+      company_name: companyName,
+      is_enabled: true,
+    }),
+  });
+  document.getElementById("admin-source-key").value = "";
+  document.getElementById("admin-company-name").value = "";
+  output.textContent = `Saved ${saved.display_name} (${saved.source_type}/${saved.source_key}).`;
+  await loadSourcesAndCatalog();
+}
+
+async function triggerAdminSync(useStarter) {
+  const output = document.getElementById("admin-sync-output");
+  output.textContent = useStarter ? "Syncing starter boards…" : "Syncing enabled boards…";
+  const summary = await fetchJson("/v1/sources/sync", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({
+      use_starter: useStarter,
+      delay_seconds: 0.25,
+      extract_skills: true,
+    }),
+  });
+  const extracted = summary.skill_extraction
+    ? `, ${summary.skill_extraction.jobs_processed} jobs extracted`
+    : "";
+  output.textContent = `Synced ${summary.sources_succeeded}/${summary.sources_attempted} sources (${summary.sources_failed} failed${extracted}).`;
+  await Promise.all([
+    loadSourcesAndCatalog(),
+    loadIngestionRuns(),
+    loadMarketStats(),
+    loadJobs(),
+  ]);
+}
+
+function exportMarketCsv() {
+  if (!state.marketStats.length) {
+    showAlert("No market skill statistics available to export.");
+    return;
+  }
+  const header = [
+    "slug",
+    "name",
+    "category",
+    "job_count",
+    "active_job_count",
+    "frequency",
+    "required_count",
+    "preferred_count",
+    "mentioned_count",
+  ];
+  const rows = state.marketStats.map((item) =>
+    [
+      item.slug,
+      item.name,
+      item.category,
+      item.job_count,
+      item.active_job_count,
+      item.frequency.toFixed(4),
+      item.required_count,
+      item.preferred_count,
+      item.mentioned_count,
+    ]
+      .map(csvCell)
+      .join(",")
+  );
+  downloadFile(
+    "careeros-market-skills.csv",
+    [header.join(","), ...rows].join("\n") + "\n",
+    "text/csv;charset=utf-8"
+  );
+}
+
+function exportReadinessJson() {
+  if (!state.readinessResult && !state.roadmapResult) {
+    showAlert("Run a readiness check or build a learning roadmap first.");
+    return;
+  }
+  const payload = {
+    readiness: state.readinessResult,
+    roadmap: state.roadmapResult,
+  };
+  downloadFile(
+    "careeros-readiness.json",
+    JSON.stringify(payload, null, 2) + "\n",
+    "application/json;charset=utf-8"
+  );
+}
+
+function exportTransitionsCsv() {
+  const data = state.transitionResult;
+  if (!data) {
+    showAlert("Run a role transition comparison first.");
+    return;
+  }
+  const header = [
+    "bucket",
+    "slug",
+    "name",
+    "category",
+    "source_job_count",
+    "source_frequency",
+    "target_job_count",
+    "target_required_count",
+    "target_frequency",
+    "frequency_delta",
+  ];
+  const rows = [];
+  const pushBucket = (bucketName, items) => {
+    for (const item of items) {
+      rows.push(
+        [
+          bucketName,
+          item.slug,
+          item.name,
+          item.category,
+          item.source_job_count,
+          item.source_frequency.toFixed(4),
+          item.target_job_count,
+          item.target_required_count,
+          item.target_frequency.toFixed(4),
+          item.frequency_delta.toFixed(4),
+        ]
+          .map(csvCell)
+          .join(",")
+      );
+    }
+  };
+  pushBucket("net_new", data.net_new_skills || []);
+  pushBucket("transferable", data.transferable_skills || []);
+  pushBucket("deemphasized", data.deemphasized_skills || []);
+  downloadFile(
+    "careeros-transitions.csv",
+    [header.join(","), ...rows].join("\n") + "\n",
+    "text/csv;charset=utf-8"
+  );
 }
 
 function wireEvents() {
   for (const btn of document.querySelectorAll(".tab-btn")) {
     btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
   }
+
+  document.getElementById("copy-share-link-btn").addEventListener("click", async () => {
+    syncUrlState();
+    const btn = document.getElementById("copy-share-link-btn");
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(window.location.href);
+      }
+      btn.textContent = "Copied!";
+    } catch {
+      btn.textContent = "URL Updated";
+    }
+    window.setTimeout(() => {
+      btn.textContent = "Copy Share Link";
+    }, 1500);
+  });
 
   document.getElementById("refresh-all-btn").addEventListener("click", async () => {
     showAlert("");
@@ -1543,6 +2086,30 @@ function wireEvents() {
       showAlert(err.message);
     }
   });
+
+  document.getElementById("export-market-csv-btn").addEventListener("click", exportMarketCsv);
+  document.getElementById("comp-currency-select").addEventListener("change", async (event) => {
+    state.compCurrency = event.target.value;
+    syncUrlState();
+    showAlert("");
+    try {
+      await loadCompensation();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+  document
+    .getElementById("comp-normalize-checkbox")
+    .addEventListener("change", async (event) => {
+      state.compNormalize = Boolean(event.target.checked);
+      syncUrlState();
+      showAlert("");
+      try {
+        await loadCompensation();
+      } catch (err) {
+        showAlert(err.message);
+      }
+    });
 
   document.getElementById("market-filter-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1596,6 +2163,7 @@ function wireEvents() {
     state.selectedSkills.clear();
     renderSelectedSkillsTray();
     renderCatalogPicker();
+    syncUrlState();
   });
 
   document.getElementById("catalog-filter-input").addEventListener("input", (event) => {
@@ -1622,6 +2190,28 @@ function wireEvents() {
     }
   });
 
+  document.getElementById("upload-resume-btn").addEventListener("click", async () => {
+    showAlert("");
+    try {
+      await runResumeFileUpload();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("build-roadmap-btn").addEventListener("click", async () => {
+    showAlert("");
+    try {
+      await runLearningRoadmap();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document
+    .getElementById("export-readiness-json-btn")
+    .addEventListener("click", exportReadinessJson);
+
   document.getElementById("transition-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     showAlert("");
@@ -1632,6 +2222,10 @@ function wireEvents() {
     }
   });
 
+  document
+    .getElementById("export-transitions-csv-btn")
+    .addEventListener("click", exportTransitionsCsv);
+
   document.getElementById("jobs-filter-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     showAlert("");
@@ -1641,7 +2235,19 @@ function wireEvents() {
     state.jobsRoleFamily = document.getElementById("jobs-role-select").value;
     state.jobsSeniority = document.getElementById("jobs-seniority-select").value;
     state.jobsWorkMode = document.getElementById("jobs-workmode-select").value;
+    state.jobsDeduplicate = Boolean(document.getElementById("jobs-dedup-checkbox").checked);
     state.jobsOffset = 0;
+    try {
+      await loadJobs();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("jobs-dedup-checkbox").addEventListener("change", async (event) => {
+    state.jobsDeduplicate = Boolean(event.target.checked);
+    state.jobsOffset = 0;
+    showAlert("");
     try {
       await loadJobs();
     } catch (err) {
@@ -1656,6 +2262,7 @@ function wireEvents() {
     document.getElementById("jobs-role-select").value = "";
     document.getElementById("jobs-seniority-select").value = "";
     document.getElementById("jobs-workmode-select").value = "";
+    document.getElementById("jobs-dedup-checkbox").checked = false;
     state.jobsStatus = "active";
     state.jobsQuery = "";
     state.jobsLocation = "";
@@ -1663,6 +2270,7 @@ function wireEvents() {
     state.jobsSeniority = "";
     state.jobsWorkMode = "";
     state.jobsSkill = "";
+    state.jobsDeduplicate = false;
     state.jobsOffset = 0;
     showAlert("");
     try {
@@ -1710,6 +2318,32 @@ function wireEvents() {
     }
   });
 
+  document.getElementById("admin-add-source-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAlert("");
+    try {
+      await addAdminSource();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+  document.getElementById("admin-sync-all-btn").addEventListener("click", async () => {
+    showAlert("");
+    try {
+      await triggerAdminSync(false);
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+  document.getElementById("admin-sync-starter-btn").addEventListener("click", async () => {
+    showAlert("");
+    try {
+      await triggerAdminSync(true);
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
   document.getElementById("drawer-close-btn").addEventListener("click", closeJobDrawer);
   document.getElementById("drawer-backdrop").addEventListener("click", closeJobDrawer);
   document.addEventListener("keydown", (event) => {
@@ -1736,6 +2370,7 @@ async function init() {
   populateSelect("jobs-seniority-select", SENIORITY_LABELS);
   populateSelect("jobs-workmode-select", WORK_MODE_LABELS);
 
+  hydrateStateFromUrl();
   wireEvents();
   renderCategoryChips();
   renderSelectedSkillsTray();
@@ -1744,12 +2379,16 @@ async function init() {
     setActiveTab(initialHash);
   }
   try {
-    await Promise.all([
+    const tasks = [
       loadSourcesAndCatalog(),
       loadIngestionRuns(),
       loadMarketStats(),
       loadJobs(),
-    ]);
+    ];
+    if (state.selectedSkills.size > 0) {
+      tasks.push(runReadinessAnalysis());
+    }
+    await Promise.all(tasks);
   } catch (err) {
     showAlert(err.message);
   }

@@ -62,6 +62,8 @@ class JobSource(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     display_name: Mapped[str] = mapped_column(String(255))
     base_url: Mapped[str | None] = mapped_column(String(2048))
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_etag: Mapped[str | None] = mapped_column(String(255), default=None)
+    last_modified_header: Mapped[str | None] = mapped_column(String(255), default=None)
     jobs: Mapped[list[Job]] = relationship(back_populates="source")
     ingestion_runs: Mapped[list[IngestionRun]] = relationship(back_populates="source")
 
@@ -109,6 +111,7 @@ class Job(UUIDPrimaryKeyMixin, Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     content_hash: Mapped[str] = mapped_column(String(64))
+    canonical_fingerprint: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
     skills_extracted_from_hash: Mapped[str | None] = mapped_column(String(64))
     skills_extractor_version: Mapped[str | None] = mapped_column(String(100))
 
