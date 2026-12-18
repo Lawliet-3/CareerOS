@@ -8,7 +8,7 @@ from careeros.ingestion.service import IngestionService
 from careeros.main import create_app
 from careeros.services.job_skill_service import JobSkillService
 from careeros.services.ontology_seed import seed_skill_ontology
-from tests.test_ingestion_service import SequenceCollector, make_database, make_job
+from tests.helpers import SequenceCollector, make_database, make_job
 
 
 async def test_job_and_skill_stat_endpoints() -> None:
@@ -32,13 +32,20 @@ async def test_job_and_skill_stat_endpoints() -> None:
     app.dependency_overrides[get_session] = override_session
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         jobs_response = await client.get("/v1/jobs")
+        assert jobs_response.status_code == 200
+        jobs = jobs_response.json()
+        assert len(jobs) == 2
+
+        detail_response = await client.get(f"/v1/jobs/{jobs[0]['id']}")
         stats_response = await client.get("/v1/skills/stats")
         missing_response = await client.get("/v1/jobs/00000000-0000-0000-0000-000000000000")
 
-    assert jobs_response.status_code == 200
-    jobs = jobs_response.json()
-    assert len(jobs) == 2
     assert {skill["slug"] for skill in jobs[0]["skills"]}.issubset({"python", "fastapi", "docker"})
+
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert detail["id"] == jobs[0]["id"]
+    assert bool(detail["description_text"])
 
     assert stats_response.status_code == 200
     stats = {item["slug"]: item for item in stats_response.json()}

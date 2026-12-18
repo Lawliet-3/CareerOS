@@ -9,8 +9,8 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -18,3 +18,34 @@ jobs:
       - run: ruff check .
       - run: mypy src
       - run: pytest
+
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: careeros
+          POSTGRES_USER: careeros
+          POSTGRES_PASSWORD: careeros
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U careeros -d careeros"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CAREEROS_DATABASE_URL: postgresql+asyncpg://careeros:careeros@localhost:5432/careeros
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e .
+      - run: alembic upgrade head
+      - run: alembic downgrade base
+      - run: alembic upgrade head
+      - run: careeros seed-skills
+      - run: careeros seed-skills
