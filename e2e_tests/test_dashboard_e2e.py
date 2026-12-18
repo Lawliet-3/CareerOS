@@ -150,20 +150,36 @@ def test_dashboard_five_tabs_end_to_end(tmp_path: Path) -> None:
 
             page.goto(base_url, wait_until="networkidle")
 
-            # Tab 1: Market Skills + Compensation
+            # Tab 1: Market Skills + FX Compensation Toggle
             page.locator("#market-skills-list").get_by_text("Python").first.wait_for(
                 state="visible"
             )
             page.locator("#compensation-list").get_by_text("Python").first.wait_for(state="visible")
             page.locator("#compensation-list").get_by_text("$200k").first.wait_for(state="visible")
+            page.locator("#comp-normalize-checkbox").check()
+            page.locator("#comp-currency-select").select_option("EUR")
+            page.locator("#compensation-heading").get_by_text("EUR").wait_for(state="visible")
+            page.locator("#compensation-list").get_by_text("EUR").first.wait_for(state="visible")
+            page.locator("#comp-currency-select").select_option("USD")
+            page.locator("#comp-normalize-checkbox").uncheck()
 
-            # Tab 2: Role Readiness via Resume Paste
+            # Tab 2: Role Readiness via Resume Paste + File Upload + Learning Roadmap
             page.locator("#tab-btn-readiness").click()
-            page.locator("#resume-text-input").fill(
-                "Built backend APIs using Python, FastAPI, PostgreSQL, and Docker."
+            resume_file = tmp_path / "candidate_cv.txt"
+            resume_file.write_text(
+                "Software Engineer experienced in Python and FastAPI microservices.",
+                encoding="utf-8",
             )
-            page.locator("#analyze-resume-btn").click()
+            page.locator("#resume-file-input").set_input_files(str(resume_file))
+            page.locator("#upload-resume-btn").click()
             page.locator("#readiness-results").get_by_text("Readiness Score").wait_for(
+                state="visible"
+            )
+            page.locator("#build-roadmap-btn").click()
+            page.locator("#roadmap-results").get_by_text(
+                "Prioritized Learning Roadmap"
+            ).wait_for(state="visible")
+            page.locator("#roadmap-results").get_by_text("Priority").first.wait_for(
                 state="visible"
             )
 
@@ -176,11 +192,16 @@ def test_dashboard_five_tabs_end_to_end(tmp_path: Path) -> None:
                 state="visible"
             )
 
-            # Tab 4: Jobs Explorer + Evidence Drawer
+            # Tab 4: Jobs Explorer + Deduplication + Evidence Drawer
             page.locator("#tab-btn-jobs").click()
             page.locator("#jobs-list").get_by_text("Senior Backend Engineer").first.wait_for(
                 state="visible"
             )
+            page.locator("#jobs-dedup-checkbox").check()
+            page.locator("#jobs-list").get_by_text("Senior Backend Engineer").first.wait_for(
+                state="visible"
+            )
+            assert "jdedup=1" in page.url
             page.locator('#jobs-list button:has-text("Inspect Evidence")').first.click()
             page.locator("#job-drawer").wait_for(state="visible")
             title_text = page.locator("#drawer-job-title").inner_text()
@@ -188,7 +209,7 @@ def test_dashboard_five_tabs_end_to_end(tmp_path: Path) -> None:
             page.locator("#drawer-close-btn").click()
             page.locator("#job-drawer").wait_for(state="hidden")
 
-            # Tab 5: Sources & Ops
+            # Tab 5: Sources & Ops (ETag cache & runs)
             page.locator("#tab-btn-ops").click()
             page.locator("#ops-sources-body").get_by_text("Anthropic Demo").first.wait_for(
                 state="visible"

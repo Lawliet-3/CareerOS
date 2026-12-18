@@ -1,0 +1,27 @@
+databases:
+  - name: careeros-db
+    plan: free
+    databaseName: careeros
+    user: careeros
+
+services:
+  - type: web
+    name: careeros-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: CAREEROS_ENVIRONMENT
+        value: production
+      - key: CAREEREROS_LOG_JSON
+        value: "true"
+      - key: CAREEROS_RATE_LIMIT_REQUESTS
+        value: "120"
+      - key: CAREEREROS_ADMIN_API_KEY
+        generateValue: true
+      - key: DATABASE_RAW_URL
+        fromDatabase:
+          name: careeros-db
+          property: connectionString
+      - key: CAREEROS_DATABASE_URL
+        sync: false

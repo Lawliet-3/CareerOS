@@ -1,0 +1,38 @@
+name: Scheduled Board Sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      starter:
+        description: "Sync packaged starter boards instead of DB-only sources"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 */6 * * *"
+
+jobs:
+  sync:
+    if: ${{ vars.CAREEROS_SCHEDULED_SYNC_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e .
+      - name: Verify database secret
+        env:
+          CAREEROS_DATABASE_URL: ${{ secrets.CAREEROS_DATABASE_URL }}
+        run: |
+          if [ -z "$CAREEROS_DATABASE_URL" ]; then
+            echo "Set repository secret CAREEREROS_DATABASE_URL to enable remote sync."
+            exit 0
+          fi
+          alembic upgrade head
+          careeros seed-skills
+          if [ "${{ inputs.starter }}" = "true" ]; then
+            careeros sync-sources --starter --delay-seconds 0.5
+          else
+            careeros sync-sources --delay-seconds 0.5
+          fi
