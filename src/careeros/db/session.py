@@ -12,6 +12,10 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
+async def get_sync_session_factory() -> async_sessionmaker[AsyncSession]:
+    return _session_factory
+
+
 async def get_session() -> AsyncIterator[AsyncSession]:
     async with _session_factory() as session:
         yield session

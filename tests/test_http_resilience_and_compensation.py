@@ -137,10 +137,12 @@ async def test_greenhouse_304_skips_closing_existing_active_jobs() -> None:
 
 def test_starter_source_manifest_contains_curated_boards() -> None:
     specs = load_starter_source_specs()
-    assert len(specs) == 12
+    assert len(specs) == 18
     keys = {(spec.source_type, spec.source_key) for spec in specs}
-    assert len(keys) == 12
-    assert {"greenhouse", "lever", "ashby"} == {spec.source_type for spec in specs}
+    assert len(keys) == 18
+    assert {"greenhouse", "lever", "ashby", "smartrecruiters", "workable"} == {
+        spec.source_type for spec in specs
+    }
 
 
 def test_extract_compensation_handles_structured_text_and_ignores_funding() -> None:

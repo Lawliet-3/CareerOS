@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from careeros.db.models import Job
 from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
 from careeros.services.compensation import extract_compensation
+from careeros.services.deduplication import compute_canonical_fingerprint
 
 _HYBRID_RE = re.compile(r"\bhybrid\b", re.IGNORECASE)
 _HEADER_REMOTE_RE = re.compile(
@@ -202,7 +203,7 @@ class JobNormalizationService:
         async with self._session_factory() as session, session.begin():
             statement = (
                 select(Job)
-                .options(selectinload(Job.raw_payloads))
+                .options(selectinload(Job.raw_payloads), selectinload(Job.company))
                 .order_by(Job.last_seen_at.desc())
                 .limit(limit)
             )
@@ -212,6 +213,7 @@ class JobNormalizationService:
                         Job.work_mode == WorkMode.UNKNOWN,
                         Job.seniority == SeniorityLevel.UNKNOWN,
                         Job.role_family == RoleFamily.OTHER,
+                        Job.canonical_fingerprint.is_(None),
                     )
                 )
 
@@ -230,6 +232,11 @@ class JobNormalizationService:
                     raw_payload=latest_payload,
                 )
                 compensation = extract_compensation(job.description_text, latest_payload)
+                fingerprint = compute_canonical_fingerprint(
+                    job.company.name if job.company is not None else "",
+                    job.title,
+                    job.location_text,
+                )
                 changed = False
                 if (
                     not only_unknown or job.work_mode == WorkMode.UNKNOWN
@@ -260,6 +267,11 @@ class JobNormalizationService:
                     job.salary_max = compensation.salary_max
                     job.salary_currency = compensation.salary_currency
                     job.salary_interval = compensation.salary_interval
+                    changed = True
+                if (
+                    not only_unknown or job.canonical_fingerprint is None
+                ) and job.canonical_fingerprint != fingerprint:
+                    job.canonical_fingerprint = fingerprint
                     changed = True
 
                 if changed:

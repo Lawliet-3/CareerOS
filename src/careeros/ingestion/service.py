@@ -24,6 +24,7 @@ from careeros.db.models import (
 from careeros.ingestion.base import JobCollector
 from careeros.models.job import CollectedJob, RoleFamily, SeniorityLevel, WorkMode
 from careeros.services.compensation import extract_compensation
+from careeros.services.deduplication import compute_canonical_fingerprint
 from careeros.services.job_normalization import classify_job
 
 
@@ -164,6 +165,15 @@ class IngestionService:
                     session, source_id=source_id, seen_external_ids=seen_external_ids
                 )
 
+            source = await session.get(JobSource, source_id)
+            if source is not None:
+                response_etag = getattr(collector, "response_etag", None)
+                response_last_modified = getattr(collector, "response_last_modified", None)
+                if isinstance(response_etag, str) and response_etag:
+                    source.last_etag = response_etag
+                if isinstance(response_last_modified, str) and response_last_modified:
+                    source.last_modified_header = response_last_modified
+
             run.status = IngestionRunStatus.SUCCEEDED
             run.finished_at = self._clock()
             run.jobs_seen = len(seen_external_ids)
@@ -241,6 +251,11 @@ class IngestionService:
             collected.description_text,
             collected.raw_payload,
         )
+        fingerprint = compute_canonical_fingerprint(
+            collected.company_name,
+            collected.title,
+            collected.location_text,
+        )
         job = jobs_by_external_id.get(collected.external_id)
 
         if job is None:
@@ -265,6 +280,7 @@ class IngestionService:
                 first_seen_at=now,
                 last_seen_at=now,
                 content_hash=content_hash,
+                canonical_fingerprint=fingerprint,
             )
             session.add(job)
             await session.flush()
@@ -290,6 +306,7 @@ class IngestionService:
                 job.salary_interval = compensation.salary_interval
                 job.published_at = collected.published_at
                 job.content_hash = content_hash
+                job.canonical_fingerprint = fingerprint
                 job.skills_extracted_from_hash = None
                 job.skills_extractor_version = None
             else:
@@ -313,6 +330,8 @@ class IngestionService:
                     job.salary_max = compensation.salary_max
                     job.salary_currency = compensation.salary_currency
                     job.salary_interval = compensation.salary_interval
+                if job.canonical_fingerprint is None:
+                    job.canonical_fingerprint = fingerprint
             outcome = "updated" if changed else "unchanged"
 
         self._store_raw_payload(
