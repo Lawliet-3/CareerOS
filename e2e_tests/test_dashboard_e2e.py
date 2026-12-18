@@ -201,7 +201,7 @@ def test_dashboard_five_tabs_end_to_end(tmp_path: Path) -> None:
             page.locator("#jobs-list").get_by_text("Senior Backend Engineer").first.wait_for(
                 state="visible"
             )
-            assert "jdedup=1" in page.url
+            page.wait_for_function("() => window.location.search.includes('jdedup=1')")
             page.locator('#jobs-list button:has-text("Inspect Evidence")').first.click()
             page.locator("#job-drawer").wait_for(state="visible")
             title_text = page.locator("#drawer-job-title").inner_text()

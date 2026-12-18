@@ -13,11 +13,11 @@ services:
     envVars:
       - key: CAREEROS_ENVIRONMENT
         value: production
-      - key: CAREEREROS_LOG_JSON
+      - key: CAREEROS_LOG_JSON
         value: "true"
       - key: CAREEROS_RATE_LIMIT_REQUESTS
         value: "120"
-      - key: CAREEREROS_ADMIN_API_KEY
+      - key: CAREEROS_ADMIN_API_KEY
         generateValue: true
       - key: DATABASE_RAW_URL
         fromDatabase:
