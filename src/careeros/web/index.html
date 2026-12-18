@@ -32,6 +32,9 @@
             <a class="ghost-link" href="/docs" target="_blank" rel="noopener noreferrer">
               API Docs
             </a>
+            <button id="copy-share-link-btn" class="secondary-btn" type="button">
+              Copy Share Link
+            </button>
             <button id="refresh-all-btn" class="secondary-btn" type="button">Refresh Data</button>
           </div>
         </div>
@@ -168,10 +171,15 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
               <h2>Skill Demand Breakdown</h2>
               <p id="market-meta" class="muted-text">Loading active market skill frequencies…</p>
             </div>
-            <div class="legend" aria-label="Requirement legend">
-              <span class="legend-item"><span class="swatch swatch-required"></span>Required</span>
-              <span class="legend-item"><span class="swatch swatch-preferred"></span>Preferred</span>
-              <span class="legend-item"><span class="swatch swatch-mentioned"></span>Mentioned</span>
+            <div class="section-actions-inline">
+              <div class="legend" aria-label="Requirement legend">
+                <span class="legend-item"><span class="swatch swatch-required"></span>Required</span>
+                <span class="legend-item"><span class="swatch swatch-preferred"></span>Preferred</span>
+                <span class="legend-item"><span class="swatch swatch-mentioned"></span>Mentioned</span>
+              </div>
+              <button id="export-market-csv-btn" class="secondary-btn" type="button">
+                Export CSV
+              </button>
             </div>
           </div>
 
@@ -209,10 +217,28 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
           <div id="compensation-panel" class="surface-card trends-card">
             <div class="row-between">
               <div>
-                <h2>Annual Compensation by Skill (USD)</h2>
+                <h2 id="compensation-heading">Annual Compensation by Skill (USD)</h2>
                 <p id="compensation-meta" class="muted-text">
                   Median disclosed yearly base ranges across matching active jobs.
                 </p>
+              </div>
+              <div class="section-actions-inline">
+                <label class="field-group">
+                  <span class="field-label">Currency</span>
+                  <select id="comp-currency-select" class="compact-select">
+                    <option value="USD" selected>USD</option>
+                    <option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option>
+                    <option value="THB">THB</option>
+                    <option value="SGD">SGD</option>
+                    <option value="CAD">CAD</option>
+                    <option value="AUD">AUD</option>
+                  </select>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="comp-normalize-checkbox" type="checkbox" />
+                  <span>Normalize all currencies</span>
+                </label>
               </div>
             </div>
             <div id="compensation-list"></div>
@@ -278,6 +304,22 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
               </div>
 
               <div class="field-group">
+                <label class="field-label" for="resume-file-input">
+                  Upload Resume File (.pdf, .docx, .txt, .md)
+                </label>
+                <div class="inline-entry">
+                  <input
+                    id="resume-file-input"
+                    type="file"
+                    accept=".pdf,.docx,.txt,.md"
+                  />
+                  <button id="upload-resume-btn" class="secondary-btn" type="button">
+                    Upload &amp; Analyze
+                  </button>
+                </div>
+              </div>
+
+              <div class="field-group">
                 <label class="field-label" for="skill-entry-input">Add skills or aliases</label>
                 <div class="inline-entry">
                   <input
@@ -314,22 +356,31 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
                 <div id="catalog-picker" class="catalog-picker"></div>
               </div>
 
-              <div class="form-footer">
+              <div class="form-footer form-actions-wrap">
+                <button id="export-readiness-json-btn" class="secondary-btn" type="button" disabled>
+                  Export JSON
+                </button>
+                <button id="build-roadmap-btn" class="secondary-btn" type="button">
+                  Build Learning Roadmap
+                </button>
                 <button id="analyze-readiness-btn" class="primary-btn" type="submit">
                   Analyze Selected Skills
                 </button>
               </div>
             </form>
 
-            <div id="readiness-results" class="readiness-results">
-              <div class="surface-card placeholder-card">
-                <h3>Evidence-grounded gap report</h3>
-                <p class="muted-text">
-                  Add your current skills or paste your resume text to see demand-weighted
-                  readiness, required-skill coverage, missing high-priority skills with verbatim
-                  job quotes, and best-matching open roles.
-                </p>
+            <div class="readiness-results">
+              <div id="readiness-results" class="readiness-results">
+                <div class="surface-card placeholder-card">
+                  <h3>Evidence-grounded gap report</h3>
+                  <p class="muted-text">
+                    Add your current skills, paste text, or upload a PDF/DOCX resume to see
+                    demand-weighted readiness, missing high-priority skills with verbatim job
+                    quotes, and best-matching open roles.
+                  </p>
+                </div>
               </div>
+              <div id="roadmap-results" class="readiness-results"></div>
             </div>
           </div>
         </section>
@@ -402,7 +453,10 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
                 </label>
               </fieldset>
             </div>
-            <div class="form-footer">
+            <div class="form-footer form-actions-wrap">
+              <button id="export-transitions-csv-btn" class="secondary-btn" type="button" disabled>
+                Export CSV
+              </button>
               <button id="compare-transitions-btn" class="primary-btn" type="submit">
                 Compare Roles
               </button>
@@ -469,6 +523,10 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
                 <span class="field-label">Work mode</span>
                 <select id="jobs-workmode-select"></select>
               </label>
+              <label class="checkbox-inline">
+                <input id="jobs-dedup-checkbox" type="checkbox" />
+                <span>Deduplicate cross-board</span>
+              </label>
               <button id="jobs-apply-btn" class="primary-btn" type="submit">Search</button>
               <button id="jobs-clear-btn" class="secondary-btn" type="button">Reset</button>
             </form>
@@ -507,8 +565,8 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
               <div class="section-title-block">
                 <h2>Configured Job Sources</h2>
                 <p class="muted-text">
-                  Public boards tracked in PostgreSQL with active listing counts and last run
-                  status.
+                  Public boards tracked in PostgreSQL with active counts, HTTP ETag cache state,
+                  and last run status.
                 </p>
               </div>
               <div class="table-wrap">
@@ -519,14 +577,73 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
                       <th>ATS</th>
                       <th>Active Jobs</th>
                       <th>Enabled</th>
+                      <th>HTTP Cache</th>
                       <th>Last Status</th>
                       <th>Last Finished</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody id="ops-sources-body"></tbody>
                 </table>
               </div>
             </div>
+
+            <details class="surface-card admin-panel">
+              <summary>Admin Source Controls (API Key)</summary>
+              <div class="admin-controls-body">
+                <div class="search-form">
+                  <label class="field-group grow">
+                    <span class="field-label" for="ops-admin-key-input">Admin API Key (in-memory)</span>
+                    <input
+                      id="ops-admin-key-input"
+                      type="password"
+                      autocomplete="off"
+                      placeholder="Enter X-API-Key matching CAREEROS_ADMIN_API_KEY"
+                    />
+                  </label>
+                  <button id="admin-sync-all-btn" class="secondary-btn" type="button">
+                    Sync Enabled Boards
+                  </button>
+                  <button id="admin-sync-starter-btn" class="primary-btn" type="button">
+                    Sync Starter Set
+                  </button>
+                </div>
+
+                <form id="admin-add-source-form" class="search-form">
+                  <label class="field-group">
+                    <span class="field-label">ATS Provider</span>
+                    <select id="admin-source-type">
+                      <option value="greenhouse">Greenhouse</option>
+                      <option value="lever">Lever</option>
+                      <option value="ashby">Ashby</option>
+                      <option value="smartrecruiters">SmartRecruiters</option>
+                      <option value="workable">Workable</option>
+                    </select>
+                  </label>
+                  <label class="field-group">
+                    <span class="field-label">Board Token / Slug</span>
+                    <input
+                      id="admin-source-key"
+                      type="text"
+                      required
+                      placeholder="e.g. anthropic, Wise"
+                    />
+                  </label>
+                  <label class="field-group grow">
+                    <span class="field-label">Display Name (optional)</span>
+                    <input
+                      id="admin-company-name"
+                      type="text"
+                      placeholder="e.g. Anthropic"
+                    />
+                  </label>
+                  <button id="admin-add-source-btn" class="secondary-btn" type="submit">
+                    Add / Update Source
+                  </button>
+                </form>
+                <div id="admin-sync-output" class="muted-text"></div>
+              </div>
+            </details>
 
             <div class="surface-card">
               <div class="row-between">
@@ -542,6 +659,8 @@ careeros sync-sources --starter --delay-seconds 0.5</code></pre>
                       <option value="greenhouse">Greenhouse</option>
                       <option value="lever">Lever</option>
                       <option value="ashby">Ashby</option>
+                      <option value="smartrecruiters">SmartRecruiters</option>
+                      <option value="workable">Workable</option>
                     </select>
                   </label>
                   <label class="field-group">
