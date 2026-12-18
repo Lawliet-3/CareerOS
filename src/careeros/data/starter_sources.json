@@ -1,0 +1,16 @@
+{
+  "sources": [
+    {"source_type": "greenhouse", "source_key": "anthropic", "company_name": "Anthropic"},
+    {"source_type": "greenhouse", "source_key": "stripe", "company_name": "Stripe"},
+    {"source_type": "greenhouse", "source_key": "figma", "company_name": "Figma"},
+    {"source_type": "greenhouse", "source_key": "cloudflare", "company_name": "Cloudflare"},
+    {"source_type": "greenhouse", "source_key": "databricks", "company_name": "Databricks"},
+    {"source_type": "ashby", "source_key": "linear", "company_name": "Linear"},
+    {"source_type": "ashby", "source_key": "notion", "company_name": "Notion"},
+    {"source_type": "ashby", "source_key": "ramp", "company_name": "Ramp"},
+    {"source_type": "ashby", "source_key": "openai", "company_name": "OpenAI"},
+    {"source_type": "ashby", "source_key": "vercel", "company_name": "Vercel"},
+    {"source_type": "lever", "source_key": "palantir", "company_name": "Palantir", "region": "us"},
+    {"source_type": "lever", "source_key": "spotify", "company_name": "Spotify", "region": "us"}
+  ]
+}

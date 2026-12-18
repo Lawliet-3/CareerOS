@@ -15,6 +15,32 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CAREEROS_ENVIRONMENT: production
+      CAREEROS_DATABASE_URL: postgresql+asyncpg://careeros:careeros@db:5432/careeros
+      CAREEROS_LOG_LEVEL: INFO
+      CAREEROS_LOG_JSON: "true"
+      CAREEROS_HTTP_TIMEOUT_SECONDS: 20
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
 volumes:
   careeros_postgres_data:
 

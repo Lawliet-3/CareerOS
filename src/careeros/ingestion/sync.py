@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
@@ -65,8 +66,7 @@ class SyncSummary:
         }
 
 
-def load_source_specs(path: Path) -> tuple[SourceSpec, ...]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+def _parse_source_specs(payload: object) -> tuple[SourceSpec, ...]:
     if isinstance(payload, dict):
         raw_sources = payload.get("sources")
     elif isinstance(payload, list):
@@ -76,6 +76,17 @@ def load_source_specs(path: Path) -> tuple[SourceSpec, ...]:
     if not isinstance(raw_sources, list):
         raise ValueError("source manifest must be a JSON list or an object with a 'sources' list")
     return tuple(SourceSpec.model_validate(item) for item in raw_sources)
+
+
+def load_source_specs(path: Path) -> tuple[SourceSpec, ...]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    return _parse_source_specs(payload)
+
+
+def load_starter_source_specs() -> tuple[SourceSpec, ...]:
+    manifest = files("careeros.data").joinpath("starter_sources.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    return _parse_source_specs(payload)
 
 
 class SourceSyncService:

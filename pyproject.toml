@@ -28,6 +28,9 @@ dev = [
   "respx>=0.22,<1",
   "ruff>=0.9,<1",
 ]
+e2e = [
+  "playwright>=1.49,<2",
+]
 
 [project.scripts]
 careeros = "careeros.cli:main"

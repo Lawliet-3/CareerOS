@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 from careeros.db.models import IngestionRunStatus, JobStatus
-from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
+from careeros.models.job import RoleFamily, SalaryInterval, SeniorityLevel, WorkMode
 from careeros.models.skill import RequirementLevel, SkillCategory
 
 
@@ -31,6 +31,10 @@ class JobListItem(BaseModel):
     work_mode: WorkMode = WorkMode.UNKNOWN
     seniority: SeniorityLevel = SeniorityLevel.UNKNOWN
     role_family: RoleFamily = RoleFamily.OTHER
+    salary_min: int | None = None
+    salary_max: int | None = None
+    salary_currency: str | None = None
+    salary_interval: SalaryInterval = SalaryInterval.UNKNOWN
     published_at: datetime | None
     skills: list[JobSkillResponse]
 
@@ -107,6 +111,25 @@ class ReadinessRequest(BaseModel):
         return value
 
 
+class TextReadinessRequest(BaseModel):
+    resume_text: str = Field(min_length=10, max_length=50000)
+    extra_skills: list[str] = Field(default_factory=list, max_length=100)
+    query: str | None = Field(default=None, min_length=2, max_length=100)
+    work_mode: WorkMode | None = None
+    seniority: SeniorityLevel | None = None
+    role_family: RoleFamily | None = None
+    top_skills_limit: int = Field(default=15, ge=1, le=50)
+    sample_jobs_limit: int = Field(default=10, ge=1, le=25)
+
+    @field_validator("query", mode="before")
+    @classmethod
+    def normalize_blank_query(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
 class CanonicalSkillRef(BaseModel):
     slug: str
     name: str
@@ -143,6 +166,10 @@ class JobReadinessItem(BaseModel):
     work_mode: WorkMode = WorkMode.UNKNOWN
     seniority: SeniorityLevel = SeniorityLevel.UNKNOWN
     role_family: RoleFamily = RoleFamily.OTHER
+    salary_min: int | None = None
+    salary_max: int | None = None
+    salary_currency: str | None = None
+    salary_interval: SalaryInterval = SalaryInterval.UNKNOWN
     published_at: datetime | None
     match_ratio: float
     matched_skills: list[JobSkillResponse]
@@ -160,6 +187,10 @@ class ReadinessResponse(BaseModel):
     covered_skills: list[SkillGapItem]
     missing_skills: list[SkillGapItem]
     sample_jobs: list[JobReadinessItem]
+
+
+class TextReadinessResponse(ReadinessResponse):
+    extracted_from_text: list[CanonicalSkillRef]
 
 
 class CooccurringSkillItem(BaseModel):
@@ -202,3 +233,60 @@ class SkillTrendsResponse(BaseModel):
     days: int
     buckets: list[TrendBucketSummary]
     series: list[SkillTrendSeries]
+
+
+class SkillCompensationItem(BaseModel):
+    slug: str
+    name: str
+    category: SkillCategory
+    job_count: int
+    currency: str
+    interval: SalaryInterval
+    median_min: int
+    median_max: int
+    median_midpoint: int
+    p25_midpoint: int
+    p75_midpoint: int
+
+
+class RoleTargetFilter(BaseModel):
+    query: str | None = Field(default=None, min_length=2, max_length=100)
+    work_mode: WorkMode | None = None
+    seniority: SeniorityLevel | None = None
+    role_family: RoleFamily | None = None
+
+    @field_validator("query", mode="before")
+    @classmethod
+    def normalize_blank_query(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
+class TransitionRequest(BaseModel):
+    source: RoleTargetFilter
+    target: RoleTargetFilter
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class TransitionSkillItem(BaseModel):
+    slug: str
+    name: str
+    category: SkillCategory
+    source_job_count: int
+    source_frequency: float
+    target_job_count: int
+    target_required_count: int
+    target_frequency: float
+    frequency_delta: float
+    sample_evidence: list[SkillEvidenceExample]
+
+
+class TransitionResponse(BaseModel):
+    source_job_count: int
+    target_job_count: int
+    overlap_score: float
+    transferable_skills: list[TransitionSkillItem]
+    net_new_skills: list[TransitionSkillItem]
+    deemphasized_skills: list[TransitionSkillItem]

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+import statistics
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -8,20 +10,22 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import aliased
 
 from careeros.db.base import utc_now
 from careeros.db.models import Company, Job, JobSkill, JobStatus, Skill
+from careeros.db.search import job_text_search_clause, session_dialect_name
 from careeros.models.api import (
     CanonicalSkillRef,
     CooccurringSkillItem,
+    SkillCompensationItem,
     SkillCooccurrenceResponse,
     SkillTrendPoint,
     SkillTrendSeries,
     SkillTrendsResponse,
     TrendBucketSummary,
 )
-from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
+from careeros.models.job import RoleFamily, SalaryInterval, SeniorityLevel, WorkMode
 from careeros.models.skill import RequirementLevel, SkillCategory
 from careeros.services.skill_ontology import SkillOntologyIndex, load_skill_ontology
 
@@ -57,6 +61,7 @@ async def get_skill_cooccurrence(
     if base_skill is None:
         return None
 
+    dialect = session_dialect_name(session)
     base_link = aliased(JobSkill)
     base_stmt = (
         select(Job.id, base_link.requirement)
@@ -68,9 +73,8 @@ async def get_skill_cooccurrence(
     normalized_company = company.strip() if company and company.strip() else None
     joined_company = False
     if normalized_query:
-        pattern = f"%{normalized_query}%"
         base_stmt = base_stmt.join(Job.company).where(
-            Job.title.ilike(pattern) | Company.name.ilike(pattern)
+            job_text_search_clause(dialect, normalized_query)
         )
         joined_company = True
     if normalized_company:
@@ -176,30 +180,25 @@ async def get_skill_trends(
             resolved_skill.slug if resolved_skill is not None else skill_term.strip().casefold()
         )
 
+    dialect = session_dialect_name(session)
     effective_ts = func.coalesce(Job.published_at, Job.first_seen_at)
-    statement = (
-        select(Job)
-        .where(effective_ts >= sql_cutoff)
-        .options(selectinload(Job.skill_links).selectinload(JobSkill.skill))
+    job_statement = select(Job.id, Job.published_at, Job.first_seen_at).where(
+        effective_ts >= sql_cutoff
     )
     normalized_query = query.strip() if query and query.strip() else None
     if normalized_query:
-        pattern = f"%{normalized_query}%"
-        statement = statement.join(Job.company).where(
-            Job.title.ilike(pattern) | Company.name.ilike(pattern)
+        job_statement = job_statement.join(Job.company).where(
+            job_text_search_clause(dialect, normalized_query)
         )
     if role_family is not None:
-        statement = statement.where(Job.role_family == role_family)
+        job_statement = job_statement.where(Job.role_family == role_family)
 
-    jobs = list(await session.scalars(statement))
+    job_rows = (await session.execute(job_statement)).all()
 
     bucket_totals: dict[date, int] = defaultdict(int)
-    skill_meta: dict[str, tuple[str, SkillCategory]] = {}
-    skill_bucket_counts: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
-    skill_totals: dict[str, int] = defaultdict(int)
-
-    for job in jobs:
-        raw_dt = job.published_at or job.first_seen_at
+    job_buckets: dict[UUID, date] = {}
+    for row in job_rows:
+        raw_dt = row.published_at or row.first_seen_at
         effective_dt = (
             raw_dt.replace(tzinfo=UTC) if raw_dt.tzinfo is None else raw_dt.astimezone(UTC)
         )
@@ -211,14 +210,26 @@ async def get_skill_trends(
             day - timedelta(days=day.weekday()) if bucket == "week" else day.replace(day=1)
         )
         bucket_totals[bucket_start] += 1
+        job_buckets[row.id] = bucket_start
 
-        for link in job.skill_links:
-            skill = link.skill
-            if target_slug is not None and skill.slug != target_slug:
-                continue
-            skill_meta[skill.slug] = (skill.name, skill.category)
-            skill_bucket_counts[skill.slug][bucket_start] += 1
-            skill_totals[skill.slug] += 1
+    skill_meta: dict[str, tuple[str, SkillCategory]] = {}
+    skill_bucket_counts: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
+    skill_totals: dict[str, int] = defaultdict(int)
+
+    if job_buckets:
+        link_statement = (
+            select(JobSkill.job_id, Skill.slug, Skill.name, Skill.category)
+            .join(Skill, Skill.id == JobSkill.skill_id)
+            .where(JobSkill.job_id.in_(job_buckets.keys()))
+        )
+        if target_slug is not None:
+            link_statement = link_statement.where(Skill.slug == target_slug)
+        link_rows = (await session.execute(link_statement)).all()
+        for link_row in link_rows:
+            bucket_start = job_buckets[link_row.job_id]
+            skill_meta[link_row.slug] = (link_row.name, link_row.category)
+            skill_bucket_counts[link_row.slug][bucket_start] += 1
+            skill_totals[link_row.slug] += 1
 
     sorted_buckets = sorted(bucket_totals.keys())
     ranked_slugs = sorted(
@@ -259,3 +270,97 @@ async def get_skill_trends(
         ],
         series=series,
     )
+
+
+async def get_skill_compensation(
+    session: AsyncSession,
+    *,
+    currency: str = "USD",
+    query: str | None = None,
+    work_mode: WorkMode | None = None,
+    seniority: SeniorityLevel | None = None,
+    role_family: RoleFamily | None = None,
+    limit: int = 25,
+) -> list[SkillCompensationItem]:
+    normalized_currency = currency.strip().upper() or "USD"
+    dialect = session_dialect_name(session)
+    statement = (
+        select(
+            Skill.slug,
+            Skill.name,
+            Skill.category,
+            Job.salary_min,
+            Job.salary_max,
+        )
+        .join(JobSkill, JobSkill.skill_id == Skill.id)
+        .join(Job, Job.id == JobSkill.job_id)
+        .where(
+            Job.status == JobStatus.ACTIVE,
+            Job.salary_interval == SalaryInterval.YEARLY,
+            Job.salary_currency == normalized_currency,
+            Job.salary_min.is_not(None) | Job.salary_max.is_not(None),
+        )
+    )
+    normalized_query = query.strip() if query and query.strip() else None
+    if normalized_query:
+        statement = statement.join(Company, Job.company_id == Company.id).where(
+            job_text_search_clause(dialect, normalized_query)
+        )
+    if work_mode is not None:
+        statement = statement.where(Job.work_mode == work_mode)
+    if seniority is not None:
+        statement = statement.where(Job.seniority == seniority)
+    if role_family is not None:
+        statement = statement.where(Job.role_family == role_family)
+
+    rows = (await session.execute(statement)).all()
+
+    meta: dict[str, tuple[str, SkillCategory]] = {}
+    mins_by_slug: dict[str, list[int]] = defaultdict(list)
+    maxs_by_slug: dict[str, list[int]] = defaultdict(list)
+    mids_by_slug: dict[str, list[int]] = defaultdict(list)
+
+    for row in rows:
+        low = row.salary_min if row.salary_min is not None else row.salary_max
+        high = row.salary_max if row.salary_max is not None else row.salary_min
+        if low is None or high is None:
+            continue
+        meta[row.slug] = (row.name, row.category)
+        mins_by_slug[row.slug].append(low)
+        maxs_by_slug[row.slug].append(high)
+        mids_by_slug[row.slug].append(round((low + high) / 2))
+
+    items: list[SkillCompensationItem] = []
+    for slug, mids in mids_by_slug.items():
+        sorted_mids = sorted(mids)
+        name, category = meta[slug]
+        items.append(
+            SkillCompensationItem(
+                slug=slug,
+                name=name,
+                category=category,
+                job_count=len(mids),
+                currency=normalized_currency,
+                interval=SalaryInterval.YEARLY,
+                median_min=round(statistics.median(mins_by_slug[slug])),
+                median_max=round(statistics.median(maxs_by_slug[slug])),
+                median_midpoint=round(statistics.median(sorted_mids)),
+                p25_midpoint=_quantile(sorted_mids, 0.25),
+                p75_midpoint=_quantile(sorted_mids, 0.75),
+            )
+        )
+
+    items.sort(key=lambda item: (-item.job_count, -item.median_midpoint, item.name))
+    return items[:limit]
+
+
+def _quantile(sorted_values: list[int], q: float) -> int:
+    if len(sorted_values) == 1:
+        return sorted_values[0]
+    pos = (len(sorted_values) - 1) * q
+    lower = math.floor(pos)
+    upper = math.ceil(pos)
+    if lower == upper:
+        return sorted_values[lower]
+    fraction = pos - lower
+    return round(sorted_values[lower] * (1 - fraction) + sorted_values[upper] * fraction)

@@ -6,7 +6,7 @@
     <title>CareerOS — Evidence-Based Job Market Intelligence</title>
     <meta
       name="description"
-      content="Explore live public job-market skill demand, co-occurrence, trends, and role readiness grounded in active ATS job boards."
+      content="Explore live public job-market skill demand, compensation bands, role transitions, and role readiness grounded in active ATS job boards."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -79,6 +79,17 @@
             Role Readiness
           </button>
           <button
+            id="tab-btn-transitions"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-transitions"
+            data-tab="transitions"
+          >
+            Role Transitions
+          </button>
+          <button
             id="tab-btn-jobs"
             class="tab-btn"
             type="button"
@@ -89,6 +100,17 @@
           >
             Jobs Explorer
           </button>
+          <button
+            id="tab-btn-ops"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-ops"
+            data-tab="ops"
+          >
+            Sources &amp; Ops
+          </button>
         </nav>
       </header>
 
@@ -98,14 +120,11 @@
         <section id="empty-onboarding" class="onboarding-panel" hidden>
           <h2>No active job postings indexed yet</h2>
           <p>
-            Seed the skill ontology and ingest one or more public job boards from the CLI, then
-            refresh this view.
+            Seed the skill ontology and sync the starter public boards from the CLI, then refresh
+            this view.
           </p>
           <pre class="cli-block"><code>careeros seed-skills
-careeros ingest-greenhouse --board-token anthropic --company-name Anthropic
-careeros ingest-lever --site-slug unlimit
-careeros ingest-ashby --board-name Ashby
-careeros extract-skills --limit 500</code></pre>
+careeros sync-sources --starter --delay-seconds 0.5</code></pre>
         </section>
 
         <section
@@ -123,7 +142,7 @@ careeros extract-skills --limit 500</code></pre>
                   type="search"
                   minlength="2"
                   maxlength="100"
-                  placeholder="Filter market by title or company (e.g. AI Engineer)"
+                  placeholder="Filter market by title, description, or company"
                 />
               </label>
               <label class="field-group">
@@ -186,6 +205,18 @@ careeros extract-skills --limit 500</code></pre>
             </div>
             <div id="trends-list" class="trends-list"></div>
           </div>
+
+          <div id="compensation-panel" class="surface-card trends-card">
+            <div class="row-between">
+              <div>
+                <h2>Annual Compensation by Skill (USD)</h2>
+                <p id="compensation-meta" class="muted-text">
+                  Median disclosed yearly base ranges across matching active jobs.
+                </p>
+              </div>
+            </div>
+            <div id="compensation-list"></div>
+          </div>
         </section>
 
         <section
@@ -200,8 +231,8 @@ careeros extract-skills --limit 500</code></pre>
               <div class="section-title-block">
                 <h2>Evaluate Your Role Readiness</h2>
                 <p class="muted-text">
-                  Select canonical skills or type aliases (e.g. <code>postgres</code>,
-                  <code>k8s</code>, <code>llms</code>) to compare against active postings.
+                  Paste resume text or select ontology skills and aliases to evaluate coverage against
+                  active postings.
                 </p>
               </div>
 
@@ -229,6 +260,21 @@ careeros extract-skills --limit 500</code></pre>
                   <span class="field-label">Work mode</span>
                   <select id="readiness-workmode-select"></select>
                 </label>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="resume-text-input">Paste Resume / Bio Text</label>
+                <textarea
+                  id="resume-text-input"
+                  rows="4"
+                  placeholder="Paste resume bullets or bio (e.g. Built Python, FastAPI, PostgreSQL, and Docker pipelines on AWS)…"
+                ></textarea>
+                <div class="row-between">
+                  <span class="muted-text">Extracts ontology skills automatically.</span>
+                  <button id="analyze-resume-btn" class="secondary-btn" type="button">
+                    Analyze Resume Text
+                  </button>
+                </div>
               </div>
 
               <div class="field-group">
@@ -270,7 +316,7 @@ careeros extract-skills --limit 500</code></pre>
 
               <div class="form-footer">
                 <button id="analyze-readiness-btn" class="primary-btn" type="submit">
-                  Analyze Readiness
+                  Analyze Selected Skills
                 </button>
               </div>
             </form>
@@ -279,11 +325,97 @@ careeros extract-skills --limit 500</code></pre>
               <div class="surface-card placeholder-card">
                 <h3>Evidence-grounded gap report</h3>
                 <p class="muted-text">
-                  Add your current skills and run an analysis to see demand-weighted readiness,
-                  required-skill coverage, missing high-priority skills with verbatim job quotes,
-                  and best-matching open roles.
+                  Add your current skills or paste your resume text to see demand-weighted
+                  readiness, required-skill coverage, missing high-priority skills with verbatim
+                  job quotes, and best-matching open roles.
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section
+          id="tab-transitions"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-btn-transitions"
+          hidden
+        >
+          <form id="transition-form" class="surface-card transition-form">
+            <div class="section-title-block">
+              <h2>Compare Role-to-Role Skill Transitions</h2>
+              <p class="muted-text">
+                Contrast your current cohort against a target role cohort to see transferable
+                strengths versus net-new required skills backed by live posting evidence.
+              </p>
+            </div>
+            <div class="transition-cohorts">
+              <fieldset class="cohort-box">
+                <legend>Current Role Cohort</legend>
+                <label class="field-group">
+                  <span class="field-label">Role family</span>
+                  <select id="trans-source-role"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Seniority</span>
+                  <select id="trans-source-seniority"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Work mode</span>
+                  <select id="trans-source-workmode"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Keyword filter (optional)</span>
+                  <input
+                    id="trans-source-query"
+                    type="search"
+                    minlength="2"
+                    maxlength="100"
+                    placeholder="e.g. Backend, Platform"
+                  />
+                </label>
+              </fieldset>
+
+              <fieldset class="cohort-box">
+                <legend>Target Role Cohort</legend>
+                <label class="field-group">
+                  <span class="field-label">Role family</span>
+                  <select id="trans-target-role"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Seniority</span>
+                  <select id="trans-target-seniority"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Work mode</span>
+                  <select id="trans-target-workmode"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Keyword filter (optional)</span>
+                  <input
+                    id="trans-target-query"
+                    type="search"
+                    minlength="2"
+                    maxlength="100"
+                    placeholder="e.g. AI Engineer, LLM"
+                  />
+                </label>
+              </fieldset>
+            </div>
+            <div class="form-footer">
+              <button id="compare-transitions-btn" class="primary-btn" type="submit">
+                Compare Roles
+              </button>
+            </div>
+          </form>
+
+          <div id="transitions-results" class="readiness-results">
+            <div class="surface-card placeholder-card">
+              <h3>Transition Roadmap</h3>
+              <p class="muted-text">
+                Pick a source and target cohort (for example Backend → AI &amp; ML, or Mid-level →
+                Senior) and run a comparison.
+              </p>
             </div>
           </div>
         </section>
@@ -306,13 +438,13 @@ careeros extract-skills --limit 500</code></pre>
                 </select>
               </label>
               <label class="field-group grow">
-                <span class="field-label">Search title or company</span>
+                <span class="field-label">Search title, description, or company</span>
                 <input
                   id="jobs-query-input"
                   type="search"
                   minlength="2"
                   maxlength="100"
-                  placeholder="Filter jobs by title or company…"
+                  placeholder="Filter jobs by title, keyword, or company…"
                 />
               </label>
               <label class="field-group">
@@ -361,6 +493,89 @@ careeros extract-skills --limit 500</code></pre>
           </div>
 
           <div id="jobs-list" class="jobs-grid"></div>
+        </section>
+
+        <section
+          id="tab-ops"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-btn-ops"
+          hidden
+        >
+          <div class="ops-stack">
+            <div class="surface-card">
+              <div class="section-title-block">
+                <h2>Configured Job Sources</h2>
+                <p class="muted-text">
+                  Public boards tracked in PostgreSQL with active listing counts and last run
+                  status.
+                </p>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Board</th>
+                      <th>ATS</th>
+                      <th>Active Jobs</th>
+                      <th>Enabled</th>
+                      <th>Last Status</th>
+                      <th>Last Finished</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ops-sources-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="surface-card">
+              <div class="row-between">
+                <div>
+                  <h2>Ingestion Run History</h2>
+                  <p class="muted-text">Auditable snapshot outcomes per source.</p>
+                </div>
+                <form id="ops-runs-filter-form" class="search-form">
+                  <label class="field-group">
+                    <span class="field-label">ATS</span>
+                    <select id="ops-source-type-select">
+                      <option value="">All ATS</option>
+                      <option value="greenhouse">Greenhouse</option>
+                      <option value="lever">Lever</option>
+                      <option value="ashby">Ashby</option>
+                    </select>
+                  </label>
+                  <label class="field-group">
+                    <span class="field-label">Status</span>
+                    <select id="ops-status-select">
+                      <option value="">All statuses</option>
+                      <option value="succeeded">Succeeded</option>
+                      <option value="failed">Failed</option>
+                      <option value="started">Started</option>
+                    </select>
+                  </label>
+                  <button id="ops-filter-btn" class="secondary-btn" type="submit">Filter</button>
+                </form>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Started</th>
+                      <th>Source</th>
+                      <th>Status</th>
+                      <th>Seen</th>
+                      <th>Created</th>
+                      <th>Updated</th>
+                      <th>Unchanged</th>
+                      <th>Closed</th>
+                      <th>Error</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ops-runs-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
     </div>

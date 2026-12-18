@@ -8,7 +8,9 @@ from typing import Literal
 
 from careeros.config import get_settings
 from careeros.db.session import get_session_factory
+from careeros.evaluation.sampling import sample_eval_jobs
 from careeros.evaluation.skill_extraction import (
+    compare_reports,
     evaluate_skill_extractor,
     load_golden_examples,
 )
@@ -17,11 +19,19 @@ from careeros.ingestion.base import JobCollector
 from careeros.ingestion.greenhouse import GreenhouseCollector
 from careeros.ingestion.lever import LeverCollector
 from careeros.ingestion.service import IngestionService
-from careeros.ingestion.sync import SourceSyncService, load_source_specs
+from careeros.ingestion.sync import (
+    SourceSyncService,
+    load_source_specs,
+    load_starter_source_specs,
+)
 from careeros.services.job_normalization import JobNormalizationService
 from careeros.services.job_skill_service import JobSkillService
+from careeros.services.llm_skill_extraction import (
+    HybridSkillExtractor,
+    OpenAICompatibleSkillExtractor,
+)
 from careeros.services.ontology_seed import seed_skill_ontology
-from careeros.services.skill_extraction import RuleBasedSkillExtractor
+from careeros.services.skill_extraction import RuleBasedSkillExtractor, SkillExtractor
 
 
 async def _preview_collector(
@@ -64,11 +74,17 @@ async def _normalize_jobs(only_unknown: bool, limit: int) -> None:
 
 async def _sync_sources(
     config: Path | None,
+    starter: bool,
     delay_seconds: float,
     extract_skills: bool,
     extract_limit: int,
 ) -> None:
-    specs = load_source_specs(config) if config is not None else None
+    if starter:
+        specs = load_starter_source_specs()
+    elif config is not None:
+        specs = load_source_specs(config)
+    else:
+        specs = None
     service = SourceSyncService(
         get_session_factory(),
         timeout_seconds=get_settings().http_timeout_seconds,
@@ -82,9 +98,59 @@ async def _sync_sources(
     print(json.dumps(summary.as_dict(), indent=2))
 
 
-def _evaluate_skills(dataset: Path | None) -> None:
-    extractor = RuleBasedSkillExtractor()
-    report = evaluate_skill_extractor(extractor, load_golden_examples(dataset))
+async def _sample_eval_jobs(limit: int, output: Path | None, include_predictions: bool) -> None:
+    examples = await sample_eval_jobs(
+        get_session_factory(),
+        limit=limit,
+        include_predictions=include_predictions,
+    )
+    rendered = json.dumps(examples, indent=2, ensure_ascii=False)
+    if output is not None:
+        await asyncio.to_thread(output.write_text, rendered + "\n", encoding="utf-8")
+    else:
+        print(rendered)
+
+
+def _build_eval_extractor(mode: str) -> SkillExtractor:
+    rule_extractor = RuleBasedSkillExtractor()
+    if mode == "rules":
+        return rule_extractor
+    settings = get_settings()
+    if not settings.llm_api_base_url or not settings.llm_api_key:
+        raise SystemExit(
+            "CAREEROS_LLM_API_BASE_URL and CAREEROS_LLM_API_KEY must be set for "
+            f"--extractor {mode}"
+        )
+    llm_extractor = OpenAICompatibleSkillExtractor(
+        base_url=settings.llm_api_base_url,
+        api_key=settings.llm_api_key,
+        model=settings.llm_model,
+        ontology=rule_extractor.ontology,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+    if mode == "llm":
+        return llm_extractor
+    return HybridSkillExtractor(rule_extractor=rule_extractor, llm_extractor=llm_extractor)
+
+
+def _evaluate_skills(
+    dataset: Path | None,
+    extractor_mode: str,
+    compare_baseline: bool,
+) -> None:
+    examples = load_golden_examples(dataset)
+    extractor = _build_eval_extractor(extractor_mode)
+    report = evaluate_skill_extractor(extractor, examples)
+    if compare_baseline and extractor_mode != "rules":
+        baseline = evaluate_skill_extractor(RuleBasedSkillExtractor(), examples)
+        comparison = compare_reports(baseline, report)
+        payload: dict[str, object] = {
+            "baseline": baseline.as_dict(),
+            "candidate": report.as_dict(),
+            "comparison": comparison.as_dict(),
+        }
+        print(json.dumps(payload, indent=2))
+        return
     print(json.dumps(report.as_dict(), indent=2))
 
 
@@ -144,9 +210,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sync_sources = subparsers.add_parser(
         "sync-sources",
-        help="Ingest all enabled job sources or a JSON manifest and refresh skills",
+        help="Ingest all enabled job sources, a JSON manifest, or the starter board set",
     )
     sync_sources.add_argument("--config", type=Path)
+    sync_sources.add_argument(
+        "--starter", action="store_true", help="Ingest the packaged starter public boards"
+    )
     sync_sources.add_argument("--delay-seconds", type=float, default=0.5)
     sync_sources.add_argument(
         "--no-extract", action="store_true", help="Skip stale skill extraction after sync"
@@ -162,17 +231,35 @@ def build_parser() -> argparse.ArgumentParser:
 
     normalize = subparsers.add_parser(
         "normalize-jobs",
-        help="Backfill normalized work_mode, seniority, and role_family on stored jobs",
+        help="Backfill normalized work_mode, seniority, role_family, and salary on stored jobs",
     )
     normalize.add_argument(
         "--all", action="store_true", help="Re-classify all jobs instead of only unknown ones"
     )
     normalize.add_argument("--limit", type=int, default=1000)
 
+    sample_eval = subparsers.add_parser(
+        "sample-eval-jobs",
+        help="Export balanced active job postings as GoldenExample JSON for annotation",
+    )
+    sample_eval.add_argument("--limit", type=int, default=50)
+    sample_eval.add_argument("--output", type=Path)
+    sample_eval.add_argument(
+        "--no-predictions",
+        action="store_true",
+        help="Emit empty expected lists instead of rules-v4 pre-annotations",
+    )
+
     evaluate = subparsers.add_parser(
-        "evaluate-skills", help="Evaluate the rule-based extractor on a golden dataset"
+        "evaluate-skills", help="Evaluate skill extraction on a golden dataset"
     )
     evaluate.add_argument("--dataset", type=Path)
+    evaluate.add_argument("--extractor", choices=["rules", "llm", "hybrid"], default="rules")
+    evaluate.add_argument(
+        "--compare-baseline",
+        action="store_true",
+        help="Compare non-rules extractor against the RuleBasedSkillExtractor baseline",
+    )
     return parser
 
 
@@ -226,6 +313,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         asyncio.run(_ingest_collector(collector))
     elif args.command == "sync-sources":
+        if args.starter and args.config is not None:
+            raise SystemExit("--config and --starter cannot be used together")
         if args.delay_seconds < 0:
             raise SystemExit("--delay-seconds must be non-negative")
         if args.extract_limit < 1:
@@ -233,6 +322,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         asyncio.run(
             _sync_sources(
                 args.config,
+                args.starter,
                 args.delay_seconds,
                 not args.no_extract,
                 args.extract_limit,
@@ -248,8 +338,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.limit < 1:
             raise SystemExit("--limit must be at least 1")
         asyncio.run(_normalize_jobs(not args.all, args.limit))
+    elif args.command == "sample-eval-jobs":
+        if args.limit < 1:
+            raise SystemExit("--limit must be at least 1")
+        asyncio.run(
+            _sample_eval_jobs(args.limit, args.output, not args.no_predictions)
+        )
     elif args.command == "evaluate-skills":
-        _evaluate_skills(args.dataset)
+        _evaluate_skills(args.dataset, args.extractor, args.compare_baseline)
 
 
 if __name__ == "__main__":

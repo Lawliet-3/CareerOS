@@ -17,6 +17,7 @@ from careeros.db.models import (
     JobStatus,
     Skill,
 )
+from careeros.db.search import job_text_search_clause, session_dialect_name
 from careeros.db.session import get_session
 from careeros.models.api import (
     HealthResponse,
@@ -27,16 +28,29 @@ from careeros.models.api import (
     ReadinessRequest,
     ReadinessResponse,
     SkillCatalogItem,
+    SkillCompensationItem,
     SkillCooccurrenceResponse,
     SkillFrequencyResponse,
     SkillTrendsResponse,
     SourceSummaryResponse,
+    TextReadinessRequest,
+    TextReadinessResponse,
+    TransitionRequest,
+    TransitionResponse,
 )
 from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
 from careeros.models.skill import RequirementLevel, SkillCategory
-from careeros.services.analytics import get_skill_cooccurrence, get_skill_trends
-from careeros.services.readiness import analyze_role_readiness
+from careeros.services.analytics import (
+    get_skill_compensation,
+    get_skill_cooccurrence,
+    get_skill_trends,
+)
+from careeros.services.readiness import (
+    analyze_readiness_from_text,
+    analyze_role_readiness,
+)
 from careeros.services.skill_ontology import load_skill_ontology
+from careeros.services.transitions import analyze_role_transition
 
 router = APIRouter()
 SessionDependency = Annotated[AsyncSession, Depends(get_session)]
@@ -77,6 +91,7 @@ async def list_jobs(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[JobListItem]:
+    dialect = session_dialect_name(session)
     statement = select(Job).options(
         selectinload(Job.company),
         selectinload(Job.skill_links).selectinload(JobSkill.skill),
@@ -88,13 +103,9 @@ async def list_jobs(
         statement = statement.where(Job.status == job_status)
         count_statement = count_statement.where(Job.status == job_status)
     if query and query.strip():
-        pattern = f"%{query.strip()}%"
-        statement = statement.join(Job.company).where(
-            Job.title.ilike(pattern) | Company.name.ilike(pattern)
-        )
-        count_statement = count_statement.join(Job.company).where(
-            Job.title.ilike(pattern) | Company.name.ilike(pattern)
-        )
+        clause = job_text_search_clause(dialect, query)
+        statement = statement.join(Job.company).where(clause)
+        count_statement = count_statement.join(Job.company).where(clause)
         joined_company = True
     if company and company.strip():
         company_pattern = f"%{company.strip()}%"
@@ -191,15 +202,15 @@ async def skill_stats(
     role_family: RoleFamily | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[SkillFrequencyResponse]:
+    dialect = session_dialect_name(session)
     normalized_query = query.strip() if query and query.strip() else None
     normalized_company = company.strip() if company and company.strip() else None
 
     count_statement = select(func.count()).select_from(Job).where(Job.status == JobStatus.ACTIVE)
     joined_count_company = False
     if normalized_query:
-        pattern = f"%{normalized_query}%"
         count_statement = count_statement.join(Job.company).where(
-            Job.title.ilike(pattern) | Company.name.ilike(pattern)
+            job_text_search_clause(dialect, normalized_query)
         )
         joined_count_company = True
     if normalized_company:
@@ -237,9 +248,8 @@ async def skill_stats(
     )
     joined_stats_company = False
     if normalized_query:
-        pattern = f"%{normalized_query}%"
         stats_statement = stats_statement.join(Company, Job.company_id == Company.id).where(
-            Job.title.ilike(pattern) | Company.name.ilike(pattern)
+            job_text_search_clause(dialect, normalized_query)
         )
         joined_stats_company = True
     if normalized_company:
@@ -294,6 +304,27 @@ async def skill_trends(
         days=days,
         skill_term=skill,
         query=query,
+        role_family=role_family,
+        limit=limit,
+    )
+
+
+@router.get("/v1/skills/compensation", response_model=list[SkillCompensationItem], tags=["market"])
+async def skill_compensation(
+    session: SessionDependency,
+    currency: Annotated[str, Query(min_length=3, max_length=10)] = "USD",
+    query: Annotated[str | None, Query(min_length=2, max_length=100)] = None,
+    work_mode: WorkMode | None = None,
+    seniority: SeniorityLevel | None = None,
+    role_family: RoleFamily | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 25,
+) -> list[SkillCompensationItem]:
+    return await get_skill_compensation(
+        session,
+        currency=currency,
+        query=query,
+        work_mode=work_mode,
+        seniority=seniority,
         role_family=role_family,
         limit=limit,
     )
@@ -443,6 +474,26 @@ async def role_readiness(
     return await analyze_role_readiness(session, request)
 
 
+@router.post(
+    "/v1/readiness/from-text",
+    response_model=TextReadinessResponse,
+    tags=["readiness"],
+)
+async def role_readiness_from_text(
+    request: TextReadinessRequest,
+    session: SessionDependency,
+) -> TextReadinessResponse:
+    return await analyze_readiness_from_text(session, request)
+
+
+@router.post("/v1/transitions", response_model=TransitionResponse, tags=["transitions"])
+async def role_transition(
+    request: TransitionRequest,
+    session: SessionDependency,
+) -> TransitionResponse:
+    return await analyze_role_transition(session, request)
+
+
 def _job_list_item(job: Job) -> JobListItem:
     return JobListItem(
         id=job.id,
@@ -454,6 +505,10 @@ def _job_list_item(job: Job) -> JobListItem:
         work_mode=job.work_mode,
         seniority=job.seniority,
         role_family=job.role_family,
+        salary_min=job.salary_min,
+        salary_max=job.salary_max,
+        salary_currency=job.salary_currency,
+        salary_interval=job.salary_interval,
         published_at=job.published_at,
         skills=[
             JobSkillResponse(

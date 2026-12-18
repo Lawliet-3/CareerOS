@@ -1,190 +1,157 @@
 # CareerOS
 
-CareerOS is an evidence-based career intelligence platform. It collects permitted public job
-listings across multiple ATS boards, preserves raw source payloads, normalizes job and skill data
-into PostgreSQL, evaluates rule-based extraction quality, and exposes market intelligence and
-role-readiness analysis via API and a web dashboard.
+**Evidence-based career intelligence, starting with trustworthy job-market data.**
 
-The current foundation intentionally does **not** include agents, candidate ranking, or LLM
-extraction. Those systems should be built only after human-labeled real-world evaluations establish
-a benchmark baseline.
+CareerOS ingests public ATS job boards (Greenhouse, Lever, Ashby), normalizes job metadata and compensation ranges, extracts canonical skills anchored in a versioned ontology with verbatim posting evidence, and serves an interactive five-tab web workspace and REST API.
 
-## Capabilities
+---
 
-- FastAPI application with health (`/health`, `/ready`), multi-facet market analytics,
-  role-readiness API, ingestion run history, and an embedded web dashboard (`/`)
-- Async SQLAlchemy schema designed for PostgreSQL (`companies`, `job_sources`, `jobs`,
-  `raw_job_payloads`, `skills`, `skill_aliases`, `job_skills`, `ingestion_runs`)
-- Alembic migrations with CI verification against PostgreSQL 17
-- Versioned skill ontology (`2026-12-v3`, 80 technical skills) with deterministic alias
-  normalization, `case_sensitive_terms`, and collision-safe seeding
-- Source-agnostic [`JobCollector`](src/careeros/ingestion/base.py) contract with public collectors
-  for **Greenhouse**, **Lever** (US & EU), and **Ashby**
-- Transactional ingestion with decoupled network collection, batch preloading, content hashes,
-  idempotent upserts, raw-payload history, closed-listing detection, and durable run metrics
-- Multi-source `sync-sources` runner with rate limiting, per-source error isolation, and automatic
-  stale skill extraction
-- Pluggable `SkillExtractor` protocol with `rules-v4` rule-based extractor (negation handling,
-  case-sensitive short tokens, markdown/bullet heading inheritance, and supporting evidence quotes)
-- Deterministic job classification into normalized `work_mode`, `seniority`, and `role_family`
-  facets on ingestion and via `careeros normalize-jobs`
-- Market intelligence endpoints for co-occurring skills, weekly/monthly demand trends, and
-  evidence-backed role-readiness / skill-gap analysis (`POST /v1/readiness`)
-- 50-example golden-dataset evaluation harness with latency and baseline-vs-candidate comparison
+## Core Capabilities
 
-## Project layout
+- **Multi-ATS Ingestion & Sync (`src/careeros/ingestion/`)**
+  - Collectors for **Greenhouse**, **Lever** (`us`/`eu`), and **Ashby** public boards with exponential backoff retries, `Retry-After` respect (`429`/`5xx`), and conditional HTTP caching (`ETag` / `Last-Modified` `304 Not Modified`, preserving active jobs on unmodified snapshots).
+  - Immutable raw JSON payload snapshots (`raw_job_payloads`), idempotent upserts, automatic closing of missing jobs on full snapshots, and auditable `ingestion_runs`.
+  - Curated 12-board starter manifest (`careeros sync-sources --starter`) plus custom JSON manifests (`--config`).
+- **Job Normalization & Compensation Extraction (`src/careeros/services/`)**
+  - Classifies `work_mode`, `seniority`, and `role_family` (`ai_ml`, `data`, `backend`, `frontend`, `fullstack`, `devops_infra`, `security`, `mobile`, `software`, `other`).
+  - Extracts structured salary bands from Lever `salaryRange` / Ashby `compensation` and regex-parsed text compensation while filtering out funding/valuation figures.
+- **Versioned Skill Ontology & Hybrid Evaluation (`src/careeros/evaluation/`)**
+  - Canonical skill ontology (`2026-12-v3`, seeded idempotently via `careeros seed-skills`) with aliases, negative boundaries, and section-aware requirement classification (`required`, `preferred`, `mentioned`).
+  - Balanced eval exporter (`careeros sample-eval-jobs`) stratified by `(company_id, role_family)`.
+  - Optional opt-in `OpenAICompatibleSkillExtractor` and `HybridSkillExtractor` alongside the deterministic `RuleBasedSkillExtractor`, benchmarked with `careeros evaluate-skills --extractor {rules,llm,hybrid} --compare-baseline`.
+- **PostgreSQL Full-Text Search & Career Analytics (`src/careeros/api/`)**
+  - Websearch-style PostgreSQL GIN full-text search (`to_tsvector` / `websearch_to_tsquery`) with dialect-safe `ILIKE` fallback for SQLite unit tests.
+  - Skill market frequencies (`GET /v1/skills/stats`), co-occurrence (`GET /v1/skills/{slug}/cooccurrence`), time trends (`GET /v1/skills/trends`), and per-skill annual USD compensation quartiles (`GET /v1/skills/compensation`).
+  - Role readiness from explicit skills (`POST /v1/readiness`) or pasted resume text (`POST /v1/readiness/from-text`), plus cohort-to-cohort transition gap analysis (`POST /v1/transitions`).
+- **Five-Tab Interactive Dashboard (`src/careeros/web/`)**
+  - **Market Skills**: Demand breakdown bars, skill co-occurrence drill-down, 90-day weekly trends, and annual USD salary table.
+  - **Role Readiness**: Paste resume/bio text or combine ontology chips to compute demand-weighted readiness and missing required skills with verbatim posting quotes.
+  - **Role Transitions**: Compare source vs. target cohorts (`Overlap Score`, transferable strengths, net-new required skills).
+  - **Jobs Explorer**: Faceted + full-text search with disclosed salary badges and slide-over evidence inspection drawer.
+  - **Sources & Ops**: Tracked boards, active counts, and ingestion run history.
+- **Production Hardening**
+  - Optional structured JSON logs (`CAREEROS_LOG_JSON=true`), request correlation (`X-Request-ID`), configurable CORS (`CAREEROS_CORS_ALLOW_ORIGINS`), and multi-stage non-root containerization (`Dockerfile`, `docker-compose.yml`).
 
-```text
-src/careeros/
-├── api/             FastAPI REST endpoints and static web router
-├── data/            versioned skill ontology (skills.json)
-├── db/              engine, session, and ORM schema
-├── evaluation/      golden dataset and evaluation harness
-├── ingestion/       collector contracts, ATS implementations, registry, and sync service
-├── models/          API, job, and skill data contracts
-├── services/        ontology loading/seeding, extraction, normalization, readiness, analytics
-├── web/             vanilla HTML/CSS/JS CareerOS dashboard
-├── cli.py           developer commands
-├── config.py        environment settings
-└── main.py          application factory
-alembic/             database migrations
-evals/               evaluation documentation and baselines
-tests/               unit and integration-style tests
-```
+---
 
-## Quick start
+## Quickstart (Docker Compose)
 
-Requirements: Python 3.12+ and Docker (for local PostgreSQL).
+1. Copy `.env.example` to `.env` and adjust settings if needed:
+   ```bash
+   cp .env.example .env
+   ```
+2. Start PostgreSQL + the FastAPI/dashboard service (automatically runs `alembic upgrade head` and `careeros seed-skills`):
+   ```bash
+   docker compose up --build -d
+   ```
+3. Sync the packaged 12-board starter manifest and extract skills:
+   ```bash
+   docker compose exec api careeros sync-sources --starter --delay-seconds 0.5
+   ```
+4. Open the dashboard at `http://localhost:8000` (API OpenAPI docs at `http://localhost:8000/docs`).
+
+---
+
+## Local Development Setup
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
+python3.12 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e ".[dev]"
-copy .env.example .env  # macOS/Linux: cp .env.example .env
-docker compose up -d db
+```
+
+Start PostgreSQL (`docker compose up -d db`), configure `.env`, and run migrations + seed data:
+
+```bash
 alembic upgrade head
+careeros seed-skills
+careeros sync-sources --starter --delay-seconds 0.5
 uvicorn careeros.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/` for the CareerOS dashboard or `http://127.0.0.1:8000/docs` for the
-interactive OpenAPI docs. The liveness endpoint is `/health`; `/ready` also checks that the
-database accepts a query.
+---
 
-## Seed the skill ontology
-
-After applying migrations, load the packaged, versioned ontology into PostgreSQL:
+## CLI Commands
 
 ```bash
+# Seed canonical skill ontology
 careeros seed-skills
-```
 
-The command is repeatable. Existing canonical skills are updated to the packaged version and
-aliases are cleanly synchronized even when aliases move between skills.
+# Preview or ingest individual ATS boards
+careeros collect-greenhouse anthropic --limit 5
+careeros ingest-greenhouse anthropic
+careeros ingest-lever <site_slug> --region us
+careeros ingest-ashby <board_name>
 
-## Collect and ingest public job boards
+# Batch sync tracked DB sources, a JSON manifest, or the curated starter boards
+careeros sync-sources --starter --delay-seconds 0.5
+careeros sync-sources --config sources.json
 
-CareerOS supports public, unauthenticated job boards from Greenhouse, Lever, and Ashby:
+# Re-extract skills or backfill normalized job facets & salary bands
+careeros extract-skills --limit 500
+careeros normalize-jobs --all --limit 1000
 
-```bash
-# Preview normalized listings without writing to the database
-careeros collect-greenhouse --board-token anthropic --company-name Anthropic --limit 5
-careeros collect-lever --site-slug unlimit --limit 5
-careeros collect-ashby --board-name Ashby --company-name Ashby --limit 5
-
-# Ingest complete snapshots into PostgreSQL
-careeros ingest-greenhouse --board-token anthropic --company-name Anthropic
-careeros ingest-lever --site-slug unlimit --region us
-careeros ingest-ashby --board-name Ashby --company-name Ashby
-```
-
-Sync all enabled boards already recorded in `job_sources` (or supply a JSON manifest) with
-inter-source rate limiting and automatic skill extraction:
-
-```bash
-careeros sync-sources --delay-seconds 0.5
-careeros sync-sources --config sources.json --delay-seconds 1.0
-```
-
-Extract skills incrementally from active jobs whose content or extractor version changed, or
-backfill normalized `work_mode`, `seniority`, and `role_family` fields:
-
-```bash
-careeros extract-skills --limit 100
-careeros normalize-jobs --limit 1000
-```
-
-An ingestion run is atomic. Network collection finishes before opening the database transaction,
-so mid-stream source failures record a failed run without partial job writes. CareerOS creates or
-updates jobs using source identity and a stable content hash, stores a raw payload only when it
-changes, reopens listings that return, and marks active listings absent from a complete snapshot as
-closed. Be respectful of source terms and request rates.
-
-## Query jobs, market analytics, and role readiness
-
-With the API running, available endpoints include:
-
-```text
-GET  /                                          CareerOS web dashboard
-GET  /v1/jobs                                   Filter by status, query, company, location, skill, requirement, work_mode, seniority, role_family (X-Total-Count header)
-GET  /v1/jobs/{job_id}                          Full normalized posting and extracted skill evidence
-GET  /v1/skills                                 Packaged skill ontology catalog
-GET  /v1/skills/stats                           Active skill frequencies & required/preferred/mentioned counts
-GET  /v1/skills/trends                          Weekly/monthly demand series (bucket, days, skill, query, role_family)
-GET  /v1/skills/{skill_slug}/cooccurrence       Skills frequently paired with a canonical skill or alias
-GET  /v1/sources                                Tracked sources and active job counts
-GET  /v1/ingestion-runs                         Operational run history (X-Total-Count header)
-POST /v1/readiness                              Evidence-backed role-readiness & skill-gap analysis
-```
-
-Example role-readiness request:
-
-```bash
-curl -X POST http://127.0.0.1:8000/v1/readiness \
-  -H "Content-Type: application/json" \
-  -d '{"skills": ["python", "postgres", "docker"], "query": "AI Engineer", "work_mode": "remote"}'
-```
-
-Skill frequencies use active jobs as the denominator and include `required_count`,
-`preferred_count`, and `mentioned_count` breakdowns. Every job-skill link includes the requirement
-classification, source evidence, extraction method, and extractor version.
-
-## Evaluate skill extraction
-
-Run the packaged 50-example golden dataset before changing ontology aliases or extraction rules:
-
-```bash
+# Export balanced real-job evaluation samples & benchmark extractors
+careeros sample-eval-jobs --limit 50 --output eval_sample.json
 careeros evaluate-skills
+CAREEROS_LLM_API_BASE_URL=https://api.openai.com/v1 \
+CAREEROS_LLM_API_KEY=... \
+  careeros evaluate-skills --extractor hybrid --compare-baseline
 ```
 
-The JSON report contains precision, recall, F1, requirement-label accuracy, exact-match
-accuracy, error counts, elapsed milliseconds, and per-example diagnostics. See
-[evals/README.md](evals/README.md) for the dataset contract and `compare_reports` benchmarking.
+---
 
-## Database
+## Key API Endpoints
 
-The default connection is defined in `.env.example`. Apply schema changes through Alembic:
+| Method & Path | Purpose |
+| --- | --- |
+| `GET /` | Five-tab CareerOS web workspace |
+| `GET /health` | Liveness check (`{"status": "ok"}`) |
+| `GET /v1/skills` | Canonical ontology catalog & aliases |
+| `GET /v1/skills/stats` | Demand breakdown (`required`, `preferred`, `mentioned`) by facet & FTS query |
+| `GET /v1/skills/{slug}/cooccurrence` | Co-occurring skills & conditional probabilities |
+| `GET /v1/skills/trends` | Weekly/monthly demand share series |
+| `GET /v1/skills/compensation` | Median, range, and P25/P75 annual compensation per skill |
+| `POST /v1/readiness` | Role readiness & gap evidence from skill list |
+| `POST /v1/readiness/from-text` | Extract skills from pasted resume text & evaluate readiness |
+| `POST /v1/transitions` | Source-to-target role skill overlap, net-new, and transferable skills |
+| `GET /v1/jobs`, `GET /v1/jobs/{id}` | Job search (FTS + facets + skill + location) & full posting detail |
+| `GET /v1/sources`, `GET /v1/ingestion-runs` | Monitored ATS boards & auditable ingestion run history |
+
+---
+
+## Environment Variables
+
+See `.env.example` for all supported `CAREEROS_*` settings:
+
+- `CAREEROS_DATABASE_URL`: Async SQLAlchemy PostgreSQL URL (`postgresql+asyncpg://...`).
+- `CAREEROS_ENVIRONMENT`, `CAREEROS_LOG_LEVEL`, `CAREEROS_LOG_JSON`: Runtime environment and structured JSON request logging.
+- `CAREEROS_HTTP_TIMEOUT_SECONDS`: Collector request timeout (`> 0`, `<= 120`).
+- `CAREEROS_CORS_ALLOW_ORIGINS`: Comma-separated list or JSON array of allowed browser origins.
+- `CAREEROS_LLM_API_BASE_URL`, `CAREEROS_LLM_API_KEY`, `CAREEROS_LLM_MODEL`, `CAREEROS_LLM_TIMEOUT_SECONDS`: Opt-in OpenAI-compatible extractor settings.
+
+---
+
+## Testing & CI
+
+Run lint, static type checking, and unit/API tests:
 
 ```bash
-alembic upgrade head
-alembic downgrade -1
-```
-
-The schema preserves three distinct layers:
-
-1. `raw_job_payloads` stores source responses for auditability and future reprocessing.
-2. `jobs` stores source-normalized, non-LLM fields (`work_mode`, `seniority`, `role_family`).
-3. `job_skills` stores extraction evidence and confidence without overwriting the job.
-
-## Quality checks
-
-```bash
-pytest
 ruff check .
 mypy src
+pytest
 ```
 
-## Configuration
+Run browser end-to-end tests (requires optional `e2e` Playwright extras):
 
-All settings use the `CAREEROS_` prefix and can be supplied through the environment or `.env`.
-See [.env.example](.env.example) for the available settings.
+```bash
+python -m pip install -e ".[dev,e2e]"
+python -m playwright install --with-deps chromium
+pytest e2e_tests -q
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) validates:
+1. `quality`: `ruff check .`, `mypy src`, and `pytest`
+2. `migrations`: PostgreSQL 17 `alembic upgrade head -> downgrade base -> upgrade head` and idempotent `careeros seed-skills`
+3. `docker`: `docker build` + container import smoke check
+4. `e2e-ui`: Full Chromium end-to-end traversal across all 5 dashboard tabs and job detail drawer
