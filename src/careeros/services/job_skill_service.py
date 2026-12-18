@@ -13,6 +13,8 @@ class SkillExtractionResult:
     extractor_version: str
     jobs_processed: int
     mentions_written: int
+    llm_escalations: int = 0
+    llm_errors: int = 0
 
     def as_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -38,6 +40,8 @@ class JobSkillService:
         if limit < 1:
             raise ValueError("limit must be at least 1")
 
+        escalations_before = int(getattr(self.extractor, "llm_escalations", 0) or 0)
+        errors_before = int(getattr(self.extractor, "llm_errors", 0) or 0)
         processed = mentions_written = 0
         async with self._session_factory() as session, session.begin():
             skills = {skill.slug: skill for skill in await session.scalars(select(Skill))}
@@ -88,8 +92,12 @@ class JobSkillService:
                 processed += 1
                 mentions_written += len(mentions)
 
+        escalations_after = int(getattr(self.extractor, "llm_escalations", 0) or 0)
+        errors_after = int(getattr(self.extractor, "llm_errors", 0) or 0)
         return SkillExtractionResult(
             extractor_version=self.extractor.version,
             jobs_processed=processed,
             mentions_written=mentions_written,
+            llm_escalations=max(0, escalations_after - escalations_before),
+            llm_errors=max(0, errors_after - errors_before),
         )

@@ -18,12 +18,15 @@ from careeros.ingestion.ashby import AshbyCollector
 from careeros.ingestion.base import JobCollector
 from careeros.ingestion.greenhouse import GreenhouseCollector
 from careeros.ingestion.lever import LeverCollector
+from careeros.ingestion.scheduler import run_sync_loop
 from careeros.ingestion.service import IngestionService
+from careeros.ingestion.smartrecruiters import SmartRecruitersCollector
 from careeros.ingestion.sync import (
     SourceSyncService,
     load_source_specs,
     load_starter_source_specs,
 )
+from careeros.ingestion.workable import WorkableCollector
 from careeros.services.job_normalization import JobNormalizationService
 from careeros.services.job_skill_service import JobSkillService
 from careeros.services.llm_skill_extraction import (
@@ -60,9 +63,51 @@ async def _seed_skills() -> None:
     print(json.dumps(asdict(result)))
 
 
-async def _extract_skills(limit: int) -> None:
-    result = await JobSkillService(get_session_factory()).extract_stale_jobs(limit=limit)
+async def _extract_skills(limit: int, extractor_mode: str, max_llm_calls: int) -> None:
+    rule_extractor = RuleBasedSkillExtractor()
+    extractor: SkillExtractor = rule_extractor
+    if extractor_mode == "hybrid":
+        settings = get_settings()
+        if not settings.llm_api_base_url or not settings.llm_api_key:
+            raise SystemExit(
+                "CAREEROS_LLM_API_BASE_URL and CAREEROS_LLM_API_KEY must be set for "
+                "--extractor hybrid"
+            )
+        llm_extractor = OpenAICompatibleSkillExtractor(
+            base_url=settings.llm_api_base_url,
+            api_key=settings.llm_api_key,
+            model=settings.llm_model,
+            ontology=rule_extractor.ontology,
+            timeout_seconds=settings.llm_timeout_seconds,
+        )
+        extractor = HybridSkillExtractor(
+            rule_extractor=rule_extractor,
+            llm_extractor=llm_extractor,
+            max_llm_escalations=max_llm_calls,
+            fallback_on_error=True,
+        )
+    result = await JobSkillService(get_session_factory(), extractor=extractor).extract_stale_jobs(
+        limit=limit
+    )
     print(json.dumps(result.as_dict()))
+
+
+async def _run_scheduler(
+    interval_minutes: float,
+    delay_seconds: float,
+    extract_limit: int,
+    max_cycles: int | None,
+    starter_if_empty: bool,
+) -> None:
+    summaries = await run_sync_loop(
+        get_session_factory(),
+        interval_seconds=interval_minutes * 60.0,
+        starter_if_empty=starter_if_empty,
+        delay_seconds=delay_seconds,
+        extract_limit=extract_limit,
+        max_cycles=max_cycles,
+    )
+    print(json.dumps([item.as_dict() for item in summaries], indent=2))
 
 
 async def _normalize_jobs(only_unknown: bool, limit: int) -> None:
@@ -208,6 +253,40 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_ashby.add_argument("--board-name", required=True)
     ingest_ashby.add_argument("--company-name")
 
+    smartrecruiters = subparsers.add_parser(
+        "collect-smartrecruiters",
+        help="Preview normalized jobs from a public SmartRecruiters board",
+    )
+    smartrecruiters.add_argument("--company-id", required=True)
+    smartrecruiters.add_argument("--company-name")
+    smartrecruiters.add_argument("--limit", type=int, default=10)
+    smartrecruiters.add_argument(
+        "--include-raw", action="store_true", help="Include the original source payload"
+    )
+
+    ingest_sr = subparsers.add_parser(
+        "ingest-smartrecruiters",
+        help="Collect and persist a complete SmartRecruiters board snapshot",
+    )
+    ingest_sr.add_argument("--company-id", required=True)
+    ingest_sr.add_argument("--company-name")
+
+    workable = subparsers.add_parser(
+        "collect-workable", help="Preview normalized jobs from a public Workable board"
+    )
+    workable.add_argument("--account-slug", required=True)
+    workable.add_argument("--company-name")
+    workable.add_argument("--limit", type=int, default=10)
+    workable.add_argument(
+        "--include-raw", action="store_true", help="Include the original source payload"
+    )
+
+    ingest_workable = subparsers.add_parser(
+        "ingest-workable", help="Collect and persist a complete Workable board snapshot"
+    )
+    ingest_workable.add_argument("--account-slug", required=True)
+    ingest_workable.add_argument("--company-name")
+
     sync_sources = subparsers.add_parser(
         "sync-sources",
         help="Ingest all enabled job sources, a JSON manifest, or the starter board set",
@@ -222,12 +301,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sync_sources.add_argument("--extract-limit", type=int, default=500)
 
+    scheduler = subparsers.add_parser(
+        "run-scheduler",
+        help="Run a periodic sync worker loop over enabled or starter job sources",
+    )
+    scheduler.add_argument("--interval-minutes", type=float, default=360.0)
+    scheduler.add_argument("--delay-seconds", type=float, default=0.5)
+    scheduler.add_argument("--extract-limit", type=int, default=500)
+    scheduler.add_argument("--max-cycles", type=int)
+    scheduler.add_argument(
+        "--no-starter-if-empty",
+        action="store_true",
+        help="Do not fall back to the starter manifest when no enabled DB sources exist",
+    )
+
     subparsers.add_parser("seed-skills", help="Load the packaged skill ontology into the database")
 
     extract = subparsers.add_parser(
         "extract-skills", help="Extract ontology skills from stale active jobs"
     )
     extract.add_argument("--limit", type=int, default=100)
+    extract.add_argument("--extractor", choices=["rules", "hybrid"], default="rules")
+    extract.add_argument(
+        "--max-llm-calls",
+        type=int,
+        default=50,
+        help="Maximum LLM escalations per run when using --extractor hybrid",
+    )
 
     normalize = subparsers.add_parser(
         "normalize-jobs",
@@ -312,6 +412,30 @@ def main(argv: Sequence[str] | None = None) -> None:
             args.board_name, company_name=args.company_name, timeout_seconds=timeout
         )
         asyncio.run(_ingest_collector(collector))
+    elif args.command == "collect-smartrecruiters":
+        if args.limit < 1:
+            raise SystemExit("--limit must be at least 1")
+        collector = SmartRecruitersCollector(
+            args.company_id, company_name=args.company_name, timeout_seconds=timeout
+        )
+        asyncio.run(_preview_collector(collector, args.limit, args.include_raw))
+    elif args.command == "ingest-smartrecruiters":
+        collector = SmartRecruitersCollector(
+            args.company_id, company_name=args.company_name, timeout_seconds=timeout
+        )
+        asyncio.run(_ingest_collector(collector))
+    elif args.command == "collect-workable":
+        if args.limit < 1:
+            raise SystemExit("--limit must be at least 1")
+        collector = WorkableCollector(
+            args.account_slug, company_name=args.company_name, timeout_seconds=timeout
+        )
+        asyncio.run(_preview_collector(collector, args.limit, args.include_raw))
+    elif args.command == "ingest-workable":
+        collector = WorkableCollector(
+            args.account_slug, company_name=args.company_name, timeout_seconds=timeout
+        )
+        asyncio.run(_ingest_collector(collector))
     elif args.command == "sync-sources":
         if args.starter and args.config is not None:
             raise SystemExit("--config and --starter cannot be used together")
@@ -328,12 +452,32 @@ def main(argv: Sequence[str] | None = None) -> None:
                 args.extract_limit,
             )
         )
+    elif args.command == "run-scheduler":
+        if args.interval_minutes < 0:
+            raise SystemExit("--interval-minutes must be non-negative")
+        if args.delay_seconds < 0:
+            raise SystemExit("--delay-seconds must be non-negative")
+        if args.extract_limit < 1:
+            raise SystemExit("--extract-limit must be at least 1")
+        if args.max_cycles is not None and args.max_cycles < 1:
+            raise SystemExit("--max-cycles must be at least 1")
+        asyncio.run(
+            _run_scheduler(
+                args.interval_minutes,
+                args.delay_seconds,
+                args.extract_limit,
+                args.max_cycles,
+                not args.no_starter_if_empty,
+            )
+        )
     elif args.command == "seed-skills":
         asyncio.run(_seed_skills())
     elif args.command == "extract-skills":
         if args.limit < 1:
             raise SystemExit("--limit must be at least 1")
-        asyncio.run(_extract_skills(args.limit))
+        if args.max_llm_calls < 0:
+            raise SystemExit("--max-llm-calls must be non-negative")
+        asyncio.run(_extract_skills(args.limit, args.extractor, args.max_llm_calls))
     elif args.command == "normalize-jobs":
         if args.limit < 1:
             raise SystemExit("--limit must be at least 1")

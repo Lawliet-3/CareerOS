@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     llm_api_key: str | None = None
     llm_model: str = "gpt-4o-mini"
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=180)
+    admin_api_key: str | None = None
+    rate_limit_requests: int = Field(default=0, ge=0, le=10000)
+    rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    fx_rates_json: str | None = None
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod

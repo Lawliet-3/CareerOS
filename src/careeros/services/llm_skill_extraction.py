@@ -151,7 +151,7 @@ class OpenAICompatibleSkillExtractor:
 
 
 class HybridSkillExtractor:
-    """Deterministic rule extractor with opt-in LLM fallback for sparse postings."""
+    """Deterministic rule extractor with opt-in guarded LLM fallback for sparse postings."""
 
     method = "hybrid_rules_llm"
 
@@ -162,14 +162,22 @@ class HybridSkillExtractor:
         llm_extractor: SkillExtractor,
         min_rule_mentions: int = 1,
         escalate_when_all_mentioned: bool = False,
+        max_llm_escalations: int | None = None,
+        fallback_on_error: bool = True,
     ) -> None:
+        if max_llm_escalations is not None and max_llm_escalations < 0:
+            raise ValueError("max_llm_escalations must be non-negative")
         self.rule_extractor = rule_extractor or RuleBasedSkillExtractor()
         self.llm_extractor = llm_extractor
         self._min_rule_mentions = min_rule_mentions
         self._escalate_when_all_mentioned = escalate_when_all_mentioned
+        self._max_llm_escalations = max_llm_escalations
+        self._fallback_on_error = fallback_on_error
         self.version = f"hybrid({self.rule_extractor.version},{self.llm_extractor.version})"
         self.calls_total = 0
         self.llm_escalations = 0
+        self.budget_skipped = 0
+        self.llm_errors = 0
 
     def extract(self, text: str) -> list[ExtractedSkill]:
         self.calls_total += 1
@@ -182,8 +190,22 @@ class HybridSkillExtractor:
         if not should_escalate:
             return rule_mentions
 
+        if (
+            self._max_llm_escalations is not None
+            and self.llm_escalations >= self._max_llm_escalations
+        ):
+            self.budget_skipped += 1
+            return rule_mentions
+
         self.llm_escalations += 1
-        llm_mentions = self.llm_extractor.extract(text)
+        try:
+            llm_mentions = self.llm_extractor.extract(text)
+        except Exception:
+            self.llm_errors += 1
+            if self._fallback_on_error:
+                return rule_mentions
+            raise
+
         merged: dict[str, ExtractedSkill] = {item.skill_slug: item for item in rule_mentions}
         for mention in llm_mentions:
             existing = merged.get(mention.skill_slug)

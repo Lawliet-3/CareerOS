@@ -27,6 +27,7 @@ from careeros.models.api import (
 )
 from careeros.models.job import RoleFamily, SalaryInterval, SeniorityLevel, WorkMode
 from careeros.models.skill import RequirementLevel, SkillCategory
+from careeros.services.currency import convert_currency, get_fx_rates_to_usd
 from careeros.services.skill_ontology import SkillOntologyIndex, load_skill_ontology
 
 
@@ -276,6 +277,7 @@ async def get_skill_compensation(
     session: AsyncSession,
     *,
     currency: str = "USD",
+    normalize_currency: bool = False,
     query: str | None = None,
     work_mode: WorkMode | None = None,
     seniority: SeniorityLevel | None = None,
@@ -291,16 +293,21 @@ async def get_skill_compensation(
             Skill.category,
             Job.salary_min,
             Job.salary_max,
+            Job.salary_currency,
         )
         .join(JobSkill, JobSkill.skill_id == Skill.id)
         .join(Job, Job.id == JobSkill.job_id)
         .where(
             Job.status == JobStatus.ACTIVE,
             Job.salary_interval == SalaryInterval.YEARLY,
-            Job.salary_currency == normalized_currency,
             Job.salary_min.is_not(None) | Job.salary_max.is_not(None),
         )
     )
+    if normalize_currency:
+        statement = statement.where(Job.salary_currency.is_not(None))
+    else:
+        statement = statement.where(Job.salary_currency == normalized_currency)
+
     normalized_query = query.strip() if query and query.strip() else None
     if normalized_query:
         statement = statement.join(Company, Job.company_id == Company.id).where(
@@ -314,6 +321,7 @@ async def get_skill_compensation(
         statement = statement.where(Job.role_family == role_family)
 
     rows = (await session.execute(statement)).all()
+    rates = get_fx_rates_to_usd() if normalize_currency else None
 
     meta: dict[str, tuple[str, SkillCategory]] = {}
     mins_by_slug: dict[str, list[int]] = defaultdict(list)
@@ -325,6 +333,16 @@ async def get_skill_compensation(
         high = row.salary_max if row.salary_max is not None else row.salary_min
         if low is None or high is None:
             continue
+        if normalize_currency:
+            conv_low = convert_currency(
+                low, row.salary_currency, normalized_currency, rates_to_usd=rates
+            )
+            conv_high = convert_currency(
+                high, row.salary_currency, normalized_currency, rates_to_usd=rates
+            )
+            if conv_low is None or conv_high is None:
+                continue
+            low, high = conv_low, conv_high
         meta[row.slug] = (row.name, row.category)
         mins_by_slug[row.slug].append(low)
         maxs_by_slug[row.slug].append(high)
