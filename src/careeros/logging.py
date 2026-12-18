@@ -40,6 +40,6 @@ def configure_logging(level: str = "INFO", *, json_output: bool = False) -> None
         handler.setFormatter(formatter)
         root.addHandler(handler)
     else:
-        for handler in root.handlers:
-            if type(handler) is logging.StreamHandler:
-                handler.setFormatter(formatter)
+        for existing in root.handlers:
+            if type(existing) is logging.StreamHandler:
+                existing.setFormatter(formatter)
