@@ -4,7 +4,7 @@ from careeros.db.models import Job, JobSkill
 from careeros.ingestion.service import IngestionService
 from careeros.services.job_skill_service import JobSkillService
 from careeros.services.ontology_seed import seed_skill_ontology
-from tests.test_ingestion_service import SequenceCollector, make_database, make_job
+from tests.helpers import SequenceCollector, make_database, make_job
 
 
 async def test_extracts_only_stale_jobs_and_refreshes_after_content_change() -> None:
