@@ -128,7 +128,12 @@ def test_hybrid_extractor_escalates_only_when_needed_and_improves_comparison() -
         sparse_example = GoldenExample(
             id="sparse-1",
             text="Build production agentic workflows for enterprise copilots.",
-            expected=(ExpectedSkill(skill_slug="llm", requirement=RequirementLevel.REQUIRED),),
+            expected=(
+                ExpectedSkill(
+                    skill_slug="large-language-models",
+                    requirement=RequirementLevel.REQUIRED,
+                ),
+            ),
         )
         baseline_report = evaluate_skill_extractor(RuleBasedSkillExtractor(), (sparse_example,))
         hybrid_report = evaluate_skill_extractor(hybrid, (sparse_example,))
