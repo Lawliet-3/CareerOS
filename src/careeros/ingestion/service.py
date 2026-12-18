@@ -23,6 +23,7 @@ from careeros.db.models import (
 )
 from careeros.ingestion.base import JobCollector
 from careeros.models.job import CollectedJob, RoleFamily, SeniorityLevel, WorkMode
+from careeros.services.compensation import extract_compensation
 from careeros.services.job_normalization import classify_job
 
 
@@ -158,7 +159,7 @@ class IngestionService:
                     unchanged += 1
 
             closed = 0
-            if close_missing:
+            if close_missing and not getattr(collector, "was_not_modified", False):
                 closed = await self._close_missing_jobs(
                     session, source_id=source_id, seen_external_ids=seen_external_ids
                 )
@@ -236,6 +237,10 @@ class IngestionService:
             description_text=collected.description_text,
             raw_payload=collected.raw_payload,
         )
+        compensation = extract_compensation(
+            collected.description_text,
+            collected.raw_payload,
+        )
         job = jobs_by_external_id.get(collected.external_id)
 
         if job is None:
@@ -252,6 +257,10 @@ class IngestionService:
                 work_mode=classification.work_mode,
                 seniority=classification.seniority,
                 role_family=classification.role_family,
+                salary_min=compensation.salary_min,
+                salary_max=compensation.salary_max,
+                salary_currency=compensation.salary_currency,
+                salary_interval=compensation.salary_interval,
                 published_at=collected.published_at,
                 first_seen_at=now,
                 last_seen_at=now,
@@ -275,6 +284,10 @@ class IngestionService:
                 job.work_mode = classification.work_mode
                 job.seniority = classification.seniority
                 job.role_family = classification.role_family
+                job.salary_min = compensation.salary_min
+                job.salary_max = compensation.salary_max
+                job.salary_currency = compensation.salary_currency
+                job.salary_interval = compensation.salary_interval
                 job.published_at = collected.published_at
                 job.content_hash = content_hash
                 job.skills_extracted_from_hash = None
@@ -295,6 +308,11 @@ class IngestionService:
                     and classification.role_family != RoleFamily.OTHER
                 ):
                     job.role_family = classification.role_family
+                if job.salary_min is None and compensation.salary_min is not None:
+                    job.salary_min = compensation.salary_min
+                    job.salary_max = compensation.salary_max
+                    job.salary_currency = compensation.salary_currency
+                    job.salary_interval = compensation.salary_interval
             outcome = "updated" if changed else "unchanged"
 
         self._store_raw_payload(

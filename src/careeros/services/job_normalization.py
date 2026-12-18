@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from careeros.db.models import Job
 from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
+from careeros.services.compensation import extract_compensation
 
 _HYBRID_RE = re.compile(r"\bhybrid\b", re.IGNORECASE)
 _HEADER_REMOTE_RE = re.compile(
@@ -228,6 +229,7 @@ class JobNormalizationService:
                     description_text=job.description_text,
                     raw_payload=latest_payload,
                 )
+                compensation = extract_compensation(job.description_text, latest_payload)
                 changed = False
                 if (
                     not only_unknown or job.work_mode == WorkMode.UNKNOWN
@@ -243,6 +245,21 @@ class JobNormalizationService:
                     not only_unknown or job.role_family == RoleFamily.OTHER
                 ) and job.role_family != classification.role_family:
                     job.role_family = classification.role_family
+                    changed = True
+                if (
+                    (not only_unknown or job.salary_min is None)
+                    and compensation.salary_min is not None
+                    and (
+                        job.salary_min != compensation.salary_min
+                        or job.salary_max != compensation.salary_max
+                        or job.salary_currency != compensation.salary_currency
+                        or job.salary_interval != compensation.salary_interval
+                    )
+                ):
+                    job.salary_min = compensation.salary_min
+                    job.salary_max = compensation.salary_max
+                    job.salary_currency = compensation.salary_currency
+                    job.salary_interval = compensation.salary_interval
                     changed = True
 
                 if changed:

@@ -35,6 +35,13 @@ class RoleFamily(StrEnum):
     OTHER = "other"
 
 
+class SalaryInterval(StrEnum):
+    YEARLY = "yearly"
+    MONTHLY = "monthly"
+    HOURLY = "hourly"
+    UNKNOWN = "unknown"
+
+
 class CollectedJob(BaseModel):
     """Source-neutral job record emitted by every collector."""
 

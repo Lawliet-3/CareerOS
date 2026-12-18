@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from careeros.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, utc_now
-from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
+from careeros.models.job import RoleFamily, SalaryInterval, SeniorityLevel, WorkMode
 from careeros.models.skill import RequirementLevel, SkillCategory
 
 
@@ -71,6 +71,7 @@ class Job(UUIDPrimaryKeyMixin, Base):
     __table_args__ = (
         UniqueConstraint("source_id", "external_id", name="uq_job_source_external_id"),
         Index("ix_jobs_status_published_at", "status", "published_at"),
+        Index("ix_jobs_salary_currency_interval", "salary_currency", "salary_interval"),
     )
 
     source_id: Mapped[UUID] = mapped_column(ForeignKey("job_sources.id"), index=True)
@@ -96,6 +97,13 @@ class Job(UUIDPrimaryKeyMixin, Base):
         Enum(RoleFamily, name="role_family", **enum_options),
         default=RoleFamily.OTHER,
         index=True,
+    )
+    salary_min: Mapped[int | None] = mapped_column(Integer)
+    salary_max: Mapped[int | None] = mapped_column(Integer)
+    salary_currency: Mapped[str | None] = mapped_column(String(10))
+    salary_interval: Mapped[SalaryInterval] = mapped_column(
+        Enum(SalaryInterval, name="salary_interval", **enum_options),
+        default=SalaryInterval.UNKNOWN,
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

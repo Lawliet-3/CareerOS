@@ -1,4 +1,5 @@
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from html import escape
 from typing import Any, Literal
@@ -7,6 +8,7 @@ import httpx
 
 from careeros.ingestion.base import JobCollector
 from careeros.ingestion.html import html_to_text
+from careeros.ingestion.http import fetch_json_with_retry
 from careeros.models.job import CollectedJob
 
 LEVER_US_API_ROOT = "https://api.lever.co/v0/postings"
@@ -26,6 +28,11 @@ class LeverCollector(JobCollector):
         region: Literal["us", "eu"] = "us",
         client: httpx.AsyncClient | None = None,
         timeout_seconds: float = 20.0,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        max_retries: int = 3,
+        backoff_base_seconds: float = 0.5,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         if not site_slug or not site_slug.replace("-", "").replace("_", "").isalnum():
             raise ValueError(
@@ -38,6 +45,14 @@ class LeverCollector(JobCollector):
         self.region: Literal["us", "eu"] = region
         self._client = client
         self._timeout_seconds = timeout_seconds
+        self._etag = etag
+        self._last_modified = last_modified
+        self._max_retries = max_retries
+        self._backoff_base_seconds = backoff_base_seconds
+        self._sleep = sleep
+        self.was_not_modified = False
+        self.response_etag: str | None = etag
+        self.response_last_modified: str | None = last_modified
 
     @property
     def display_name(self) -> str:
@@ -49,17 +64,28 @@ class LeverCollector(JobCollector):
         return f"https://{host}/{self.source_key}"
 
     async def collect(self) -> AsyncIterator[CollectedJob]:
+        self.was_not_modified = False
         api_root = LEVER_EU_API_ROOT if self.region == "eu" else LEVER_US_API_ROOT
         owns_client = self._client is None
         client = self._client or httpx.AsyncClient(timeout=self._timeout_seconds)
         try:
-            response = await client.get(
+            result = await fetch_json_with_retry(
+                client,
                 f"{api_root}/{self.source_key}",
                 params={"mode": "json"},
                 headers={"User-Agent": "CareerOS/0.1 (+public-job-market-research)"},
+                etag=self._etag,
+                last_modified=self._last_modified,
+                max_retries=self._max_retries,
+                backoff_base_seconds=self._backoff_base_seconds,
+                sleep=self._sleep,
             )
-            response.raise_for_status()
-            payload = response.json()
+            self.response_etag = result.etag
+            self.response_last_modified = result.last_modified
+            if result.not_modified:
+                self.was_not_modified = True
+                return
+            payload = result.payload
             if not isinstance(payload, list):
                 raise ValueError("Lever response did not contain a postings list")
             for raw_job in payload:
