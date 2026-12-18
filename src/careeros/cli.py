@@ -4,6 +4,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 from careeros.config import get_settings
 from careeros.db.session import get_session_factory
@@ -11,21 +12,20 @@ from careeros.evaluation.skill_extraction import (
     evaluate_skill_extractor,
     load_golden_examples,
 )
+from careeros.ingestion.ashby import AshbyCollector
+from careeros.ingestion.base import JobCollector
 from careeros.ingestion.greenhouse import GreenhouseCollector
+from careeros.ingestion.lever import LeverCollector
 from careeros.ingestion.service import IngestionService
+from careeros.ingestion.sync import SourceSyncService, load_source_specs
 from careeros.services.job_skill_service import JobSkillService
 from careeros.services.ontology_seed import seed_skill_ontology
 from careeros.services.skill_extraction import RuleBasedSkillExtractor
 
 
-async def _collect_greenhouse(
-    board_token: str, company_name: str | None, limit: int, include_raw: bool
+async def _preview_collector(
+    collector: JobCollector, limit: int, include_raw: bool
 ) -> None:
-    collector = GreenhouseCollector(
-        board_token,
-        company_name=company_name,
-        timeout_seconds=get_settings().http_timeout_seconds,
-    )
     count = 0
     async for job in collector.collect():
         print(
@@ -39,12 +39,7 @@ async def _collect_greenhouse(
             break
 
 
-async def _ingest_greenhouse(board_token: str, company_name: str | None) -> None:
-    collector = GreenhouseCollector(
-        board_token,
-        company_name=company_name,
-        timeout_seconds=get_settings().http_timeout_seconds,
-    )
+async def _ingest_collector(collector: JobCollector) -> None:
     result = await IngestionService(get_session_factory()).ingest(collector)
     print(json.dumps(result.as_dict()))
 
@@ -59,6 +54,26 @@ async def _extract_skills(limit: int) -> None:
     print(json.dumps(result.as_dict()))
 
 
+async def _sync_sources(
+    config: Path | None,
+    delay_seconds: float,
+    extract_skills: bool,
+    extract_limit: int,
+) -> None:
+    specs = load_source_specs(config) if config is not None else None
+    service = SourceSyncService(
+        get_session_factory(),
+        timeout_seconds=get_settings().http_timeout_seconds,
+    )
+    summary = await service.sync_sources(
+        specs,
+        delay_seconds=delay_seconds,
+        extract_skills=extract_skills,
+        extract_limit=extract_limit,
+    )
+    print(json.dumps(summary.as_dict(), indent=2))
+
+
 def _evaluate_skills(dataset: Path | None) -> None:
     extractor = RuleBasedSkillExtractor()
     report = evaluate_skill_extractor(extractor, load_golden_examples(dataset))
@@ -68,6 +83,7 @@ def _evaluate_skills(dataset: Path | None) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="careeros")
     subparsers = parser.add_subparsers(dest="command", required=True)
+
     greenhouse = subparsers.add_parser(
         "collect-greenhouse", help="Preview normalized jobs from a public Greenhouse board"
     )
@@ -77,16 +93,65 @@ def build_parser() -> argparse.ArgumentParser:
     greenhouse.add_argument(
         "--include-raw", action="store_true", help="Include the original source payload"
     )
-    ingest = subparsers.add_parser(
+
+    ingest_greenhouse = subparsers.add_parser(
         "ingest-greenhouse", help="Collect and persist a complete Greenhouse board snapshot"
     )
-    ingest.add_argument("--board-token", required=True)
-    ingest.add_argument("--company-name")
+    ingest_greenhouse.add_argument("--board-token", required=True)
+    ingest_greenhouse.add_argument("--company-name")
+
+    lever = subparsers.add_parser(
+        "collect-lever", help="Preview normalized jobs from a public Lever board"
+    )
+    lever.add_argument("--site-slug", required=True)
+    lever.add_argument("--company-name")
+    lever.add_argument("--region", choices=["us", "eu"], default="us")
+    lever.add_argument("--limit", type=int, default=10)
+    lever.add_argument(
+        "--include-raw", action="store_true", help="Include the original source payload"
+    )
+
+    ingest_lever = subparsers.add_parser(
+        "ingest-lever", help="Collect and persist a complete Lever board snapshot"
+    )
+    ingest_lever.add_argument("--site-slug", required=True)
+    ingest_lever.add_argument("--company-name")
+    ingest_lever.add_argument("--region", choices=["us", "eu"], default="us")
+
+    ashby = subparsers.add_parser(
+        "collect-ashby", help="Preview normalized jobs from a public Ashby job board"
+    )
+    ashby.add_argument("--board-name", required=True)
+    ashby.add_argument("--company-name")
+    ashby.add_argument("--limit", type=int, default=10)
+    ashby.add_argument(
+        "--include-raw", action="store_true", help="Include the original source payload"
+    )
+
+    ingest_ashby = subparsers.add_parser(
+        "ingest-ashby", help="Collect and persist a complete Ashby board snapshot"
+    )
+    ingest_ashby.add_argument("--board-name", required=True)
+    ingest_ashby.add_argument("--company-name")
+
+    sync_sources = subparsers.add_parser(
+        "sync-sources",
+        help="Ingest all enabled job sources or a JSON manifest and refresh skills",
+    )
+    sync_sources.add_argument("--config", type=Path)
+    sync_sources.add_argument("--delay-seconds", type=float, default=0.5)
+    sync_sources.add_argument(
+        "--no-extract", action="store_true", help="Skip stale skill extraction after sync"
+    )
+    sync_sources.add_argument("--extract-limit", type=int, default=500)
+
     subparsers.add_parser("seed-skills", help="Load the packaged skill ontology into the database")
+
     extract = subparsers.add_parser(
         "extract-skills", help="Extract ontology skills from stale active jobs"
     )
     extract.add_argument("--limit", type=int, default=100)
+
     evaluate = subparsers.add_parser(
         "evaluate-skills", help="Evaluate the rule-based extractor on a golden dataset"
     )
@@ -96,14 +161,66 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    timeout = get_settings().http_timeout_seconds
+    collector: JobCollector
+
     if args.command == "collect-greenhouse":
         if args.limit < 1:
             raise SystemExit("--limit must be at least 1")
-        asyncio.run(
-            _collect_greenhouse(args.board_token, args.company_name, args.limit, args.include_raw)
+        collector = GreenhouseCollector(
+            args.board_token, company_name=args.company_name, timeout_seconds=timeout
         )
+        asyncio.run(_preview_collector(collector, args.limit, args.include_raw))
     elif args.command == "ingest-greenhouse":
-        asyncio.run(_ingest_greenhouse(args.board_token, args.company_name))
+        collector = GreenhouseCollector(
+            args.board_token, company_name=args.company_name, timeout_seconds=timeout
+        )
+        asyncio.run(_ingest_collector(collector))
+    elif args.command == "collect-lever":
+        if args.limit < 1:
+            raise SystemExit("--limit must be at least 1")
+        region: Literal["us", "eu"] = "eu" if args.region == "eu" else "us"
+        collector = LeverCollector(
+            args.site_slug,
+            company_name=args.company_name,
+            region=region,
+            timeout_seconds=timeout,
+        )
+        asyncio.run(_preview_collector(collector, args.limit, args.include_raw))
+    elif args.command == "ingest-lever":
+        region = "eu" if args.region == "eu" else "us"
+        collector = LeverCollector(
+            args.site_slug,
+            company_name=args.company_name,
+            region=region,
+            timeout_seconds=timeout,
+        )
+        asyncio.run(_ingest_collector(collector))
+    elif args.command == "collect-ashby":
+        if args.limit < 1:
+            raise SystemExit("--limit must be at least 1")
+        collector = AshbyCollector(
+            args.board_name, company_name=args.company_name, timeout_seconds=timeout
+        )
+        asyncio.run(_preview_collector(collector, args.limit, args.include_raw))
+    elif args.command == "ingest-ashby":
+        collector = AshbyCollector(
+            args.board_name, company_name=args.company_name, timeout_seconds=timeout
+        )
+        asyncio.run(_ingest_collector(collector))
+    elif args.command == "sync-sources":
+        if args.delay_seconds < 0:
+            raise SystemExit("--delay-seconds must be non-negative")
+        if args.extract_limit < 1:
+            raise SystemExit("--extract-limit must be at least 1")
+        asyncio.run(
+            _sync_sources(
+                args.config,
+                args.delay_seconds,
+                not args.no_extract,
+                args.extract_limit,
+            )
+        )
     elif args.command == "seed-skills":
         asyncio.run(_seed_skills())
     elif args.command == "extract-skills":
