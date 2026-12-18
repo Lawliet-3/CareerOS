@@ -121,3 +121,60 @@ careeros normalize-jobs --all --limit 1000
   - `release.yml`: Publishes multi-tag Docker images to GitHub Container Registry (`ghcr.io`) on `v*` tags or manual dispatch.
   - `scheduled-sync.yml`: Optional 6-hour scheduled sync against an external managed Postgres (`CAREEROS_DATABASE_URL` secret).
 - **Turnkey Cloud Blueprint**: Deploy on Render using [`deploy/render.yaml`](deploy/render.yaml) (set `CAREEROS_DATABASE_URL` to your `postgresql+asyncpg://...` connection string).
+
+---
+
+## Configuration (Environment Variables)
+
+All runtime settings are prefixed with `CAREEROS_` and defined in [`src/careeros/config.py`](src/careeros/config.py) (see [`.env.example`](.env.example)):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CAREEROS_ENVIRONMENT` | `development` | Environment label (`development`, `production`, etc.) |
+| `CAREEROS_DATABASE_URL` | `postgresql+asyncpg://careeros:careeros@localhost:5432/careeros` | Async SQLAlchemy database URL |
+| `CAREEROS_LOG_LEVEL` | `INFO` | Application logging level |
+| `CAREEROS_LOG_JSON` | `false` | Emit structured JSON logs when `true` |
+| `CAREEROS_HTTP_TIMEOUT_SECONDS` | `20.0` | Timeout (seconds) for ATS collector HTTP requests (`> 0`, `<= 120`) |
+| `CAREEROS_CORS_ALLOW_ORIGINS` | `[]` | Allowed CORS origins (comma-separated string or JSON array) |
+| `CAREEROS_LLM_API_BASE_URL` | _unset_ | Optional OpenAI-compatible base URL for opt-in LLM extraction |
+| `CAREEROS_LLM_API_KEY` | _unset_ | API key for opt-in LLM skill extraction |
+| `CAREEROS_LLM_MODEL` | `gpt-4o-mini` | Model identifier for opt-in LLM/hybrid skill extraction |
+| `CAREEROS_LLM_TIMEOUT_SECONDS` | `30.0` | Timeout (seconds) for LLM requests (`> 0`, `<= 180`) |
+| `CAREEROS_ADMIN_API_KEY` | _unset_ | Protects `POST /v1/sources`, `PATCH /v1/sources/{id}`, and `POST /v1/sources/sync` via `X-API-Key` |
+| `CAREEROS_RATE_LIMIT_REQUESTS` | `0` | Sliding-window max HTTP requests per IP (`0` disables rate limiting) |
+| `CAREEROS_RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding-window duration in seconds (`1`–`3600`) |
+| `CAREEROS_FX_RATES_JSON` | _unset_ | Optional JSON object overriding FX conversion rates to USD |
+
+---
+
+## Database Migrations
+
+Alembic revisions live in [`alembic/versions/`](alembic/versions/):
+
+- `20260917_0001_initial_schema` — Core `job_sources`, `jobs`, `ingestion_runs`, `skills`, `skill_aliases`, and `job_skills` tables
+- `20260917_0002_ingestion_metrics` — Ingestion run status & duration/count metrics columns
+- `20260917_0003_skill_extraction_tracking` — Skill extraction versioning & staleness tracking
+- `20261218_0004_query_indexes` — Query performance indexes across jobs and skills
+- `20261218_0005_job_normalization` — Normalized `work_mode`, `seniority`, and `role_family` columns
+- `20261218_0006_compensation_and_fts` — Parsed salary band columns and PostgreSQL GIN full-text search index
+- `20261218_0007_source_http_cache` — Persisted `last_etag` and `last_modified_header` on `job_sources`
+- `20261218_0008_job_fingerprint` — SHA-256 `canonical_fingerprint` column and index for cross-board deduplication
+
+---
+
+## Changelog (What Changed)
+
+- **V3 — Automation, UX, Coverage & Production Ops (PR #5)**
+  - **Automated Pipeline & Caching**: Added Alembic `0007` persisting `ETag` and `Last-Modified` HTTP cache headers on `job_sources`, conditional `304 Not Modified` header reuse across `SourceSyncService` & `IngestionService`, background scheduler `run_sync_loop` / `careeros run-scheduler`, optional Compose `worker` profile, and `X-API-Key`-protected source admin endpoints (`POST /v1/sources`, `PATCH /v1/sources/{id}`, `POST /v1/sources/sync`).
+  - **Resume Upload, Learning Roadmap & UX**: Added `.pdf`/`.docx`/`.txt`/`.md` resume parsing (`POST /v1/readiness/from-file`), gap-prioritized learning roadmap scoring (`POST /v1/readiness/roadmap`), CSV/JSON exports, URL query-parameter sync + Copy Share Link, and CSSOM chart bar sizing (`node.style.setProperty`) to satisfy strict CSP without `'unsafe-inline'`.
+  - **ATS Coverage, Dedup, FX & Guarded Hybrid**: Added `SmartRecruitersCollector` and `WorkableCollector`, expanded starter manifest to 18 curated boards across 5 ATS providers, added SHA-256 `canonical_fingerprint` cross-board deduplication (`0008`, `GET /v1/jobs?deduplicate=true`), configurable FX normalization (`GET /v1/skills/compensation?normalize_currency=true`), and LLM escalation budget caps + fallback on `HybridSkillExtractor`.
+  - **Production Hardening & Deploy**: Added sliding-window rate limiting (`429` + `Retry-After` / `X-RateLimit-*`), security headers + strict CSP, Prometheus `/metrics`, dynamic `$PORT` binding in `Dockerfile`, GHCR container release workflow (`.github/workflows/release.yml`), scheduled sync workflow (`.github/workflows/scheduled-sync.yml`), Render Blueprint (`deploy/render.yaml`), and expanded V3 unit + Playwright Chromium E2E tests.
+- **V2 — Pipeline Resilience, Analytics, Hybrid Eval & Production Stack (PR #4)**
+  - Added HTTP exponential backoff retries and `Retry-After` handling, compensation extraction and PostgreSQL GIN full-text search (`0006`), resume-text readiness, role cohort transitions, the 5-tab interactive dashboard, balanced evaluation sampling with opt-in LLM/hybrid extractors, structured JSON logging, CORS, Docker Compose stack, and Playwright CI E2E tests.
+- **Ontology, Normalization & Market Analytics (PR #3)**
+  - Expanded the versioned skill ontology (`2026-12-v3`), upgraded extraction evaluation harness, added job facet normalization (`0005`), skill co-occurrence, weekly/monthly trends, and multi-facet market filters.
+- **Multi-ATS Ingestion & Readiness UI (PR #2)**
+  - Added Lever (`us`/`eu`) and Ashby collectors, `careeros sync-sources`, query indexes (`0004`), `/v1/readiness` API, and the initial web dashboard.
+- **CI & Migration Verification (PR #1)**
+  - Fixed pytest test helper imports and added the PostgreSQL Alembic `upgrade -> downgrade -> upgrade` and idempotent `seed-skills` CI job.
+
