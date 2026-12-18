@@ -18,6 +18,7 @@ from careeros.ingestion.greenhouse import GreenhouseCollector
 from careeros.ingestion.lever import LeverCollector
 from careeros.ingestion.service import IngestionService
 from careeros.ingestion.sync import SourceSyncService, load_source_specs
+from careeros.services.job_normalization import JobNormalizationService
 from careeros.services.job_skill_service import JobSkillService
 from careeros.services.ontology_seed import seed_skill_ontology
 from careeros.services.skill_extraction import RuleBasedSkillExtractor
@@ -51,6 +52,13 @@ async def _seed_skills() -> None:
 
 async def _extract_skills(limit: int) -> None:
     result = await JobSkillService(get_session_factory()).extract_stale_jobs(limit=limit)
+    print(json.dumps(result.as_dict()))
+
+
+async def _normalize_jobs(only_unknown: bool, limit: int) -> None:
+    result = await JobNormalizationService(get_session_factory()).normalize_jobs(
+        only_unknown=only_unknown, limit=limit
+    )
     print(json.dumps(result.as_dict()))
 
 
@@ -152,6 +160,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     extract.add_argument("--limit", type=int, default=100)
 
+    normalize = subparsers.add_parser(
+        "normalize-jobs",
+        help="Backfill normalized work_mode, seniority, and role_family on stored jobs",
+    )
+    normalize.add_argument(
+        "--all", action="store_true", help="Re-classify all jobs instead of only unknown ones"
+    )
+    normalize.add_argument("--limit", type=int, default=1000)
+
     evaluate = subparsers.add_parser(
         "evaluate-skills", help="Evaluate the rule-based extractor on a golden dataset"
     )
@@ -227,6 +244,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.limit < 1:
             raise SystemExit("--limit must be at least 1")
         asyncio.run(_extract_skills(args.limit))
+    elif args.command == "normalize-jobs":
+        if args.limit < 1:
+            raise SystemExit("--limit must be at least 1")
+        asyncio.run(_normalize_jobs(not args.all, args.limit))
     elif args.command == "evaluate-skills":
         _evaluate_skills(args.dataset)
 

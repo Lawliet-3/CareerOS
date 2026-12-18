@@ -67,3 +67,34 @@ Kubernetes learning budget.
     assert mentions["fastapi"].requirement == RequirementLevel.REQUIRED
     assert mentions["docker"].requirement == RequirementLevel.PREFERRED
     assert mentions["kubernetes"].requirement == RequirementLevel.MENTIONED
+
+
+def test_case_sensitive_terms_avoid_english_false_positives() -> None:
+    negative_text = (
+        "Go-to-market leaders partner with the rest of the team for swift execution "
+        "to spark growth at the helm without going off the rails so users express ideas."
+    )
+    assert RuleBasedSkillExtractor().extract(negative_text) == []
+
+    positive_text = (
+        "Build services in Go, Python, and Rust, plus REST APIs, Swift, Apache Spark, and C/C++."
+    )
+    slugs = {item.skill_slug for item in RuleBasedSkillExtractor().extract(positive_text)}
+    assert slugs == {"golang", "python", "rust", "rest-api", "swift", "apache-spark", "cpp"}
+
+
+def test_negated_requirements_and_markdown_headings() -> None:
+    text = """### What you'll bring
+Python
+No prior Kubernetes experience is required.
+**Nice to haves**
+Docker
+### What we offer
+Learning budget for Rust.
+"""
+    mentions = {item.skill_slug: item for item in RuleBasedSkillExtractor().extract(text)}
+
+    assert mentions["python"].requirement == RequirementLevel.REQUIRED
+    assert mentions["kubernetes"].requirement == RequirementLevel.MENTIONED
+    assert mentions["docker"].requirement == RequirementLevel.PREFERRED
+    assert mentions["rust"].requirement == RequirementLevel.MENTIONED

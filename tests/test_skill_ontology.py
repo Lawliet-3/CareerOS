@@ -16,12 +16,23 @@ from careeros.services.skill_ontology import (
         ("RAG", "rag"),
         ("Next JS", "nextjs"),
         ("CI/CD", "cicd"),
+        ("Golang", "golang"),
+        ("C++", "cpp"),
+        ("C#", "csharp"),
+        ("PySpark", "apache-spark"),
+        ("GraphQL", "graphql"),
     ],
 )
 def test_resolves_aliases(term: str, expected_slug: str) -> None:
     skill = load_skill_ontology().resolve(term)
     assert skill is not None
     assert skill.slug == expected_slug
+
+
+def test_expanded_ontology_version_and_size() -> None:
+    ontology = load_skill_ontology().ontology
+    assert ontology.version == "2026-12-v3"
+    assert len(ontology.skills) >= 70
 
 
 def test_unknown_term_returns_none() -> None:

@@ -6,7 +6,7 @@
     <title>CareerOS — Evidence-Based Job Market Intelligence</title>
     <meta
       name="description"
-      content="Explore live public job-market skill demand, inspect real posting evidence, and evaluate role readiness against active ATS job boards."
+      content="Explore live public job-market skill demand, co-occurrence, trends, and role readiness grounded in active ATS job boards."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -126,6 +126,18 @@ careeros extract-skills --limit 500</code></pre>
                   placeholder="Filter market by title or company (e.g. AI Engineer)"
                 />
               </label>
+              <label class="field-group">
+                <span class="field-label">Role family</span>
+                <select id="market-role-select"></select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">Seniority</span>
+                <select id="market-seniority-select"></select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">Work mode</span>
+                <select id="market-workmode-select"></select>
+              </label>
               <button id="market-apply-btn" class="primary-btn" type="submit">Apply</button>
               <button id="market-clear-btn" class="secondary-btn" type="button">Reset</button>
             </form>
@@ -144,7 +156,36 @@ careeros extract-skills --limit 500</code></pre>
             </div>
           </div>
 
+          <div id="cooccurrence-panel" class="surface-card cooccurrence-card" hidden>
+            <div class="row-between">
+              <div>
+                <p class="eyebrow">Skill Co-Occurrence</p>
+                <h3 id="cooccurrence-title">Paired Skills</h3>
+                <p id="cooccurrence-meta" class="muted-text"></p>
+              </div>
+              <div class="header-actions">
+                <button id="cooccurrence-jobs-btn" class="secondary-btn" type="button">
+                  Explore Jobs
+                </button>
+                <button id="cooccurrence-close-btn" class="text-btn" type="button">Dismiss</button>
+              </div>
+            </div>
+            <div id="cooccurrence-list" class="cooccurrence-chips"></div>
+          </div>
+
           <div id="market-skills-list" class="surface-card skill-bars-list"></div>
+
+          <div id="trends-panel" class="surface-card trends-card">
+            <div class="row-between">
+              <div>
+                <h2>Weekly Demand Trends</h2>
+                <p id="trends-meta" class="muted-text">
+                  Rolling 90-day skill share across collected postings.
+                </p>
+              </div>
+            </div>
+            <div id="trends-list" class="trends-list"></div>
+          </div>
         </section>
 
         <section
@@ -174,6 +215,21 @@ careeros extract-skills --limit 500</code></pre>
                   placeholder="e.g. AI Engineer, Backend, Anthropic"
                 />
               </label>
+
+              <div class="facet-select-grid">
+                <label class="field-group">
+                  <span class="field-label">Role family</span>
+                  <select id="readiness-role-select"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Seniority</span>
+                  <select id="readiness-seniority-select"></select>
+                </label>
+                <label class="field-group">
+                  <span class="field-label">Work mode</span>
+                  <select id="readiness-workmode-select"></select>
+                </label>
+              </div>
 
               <div class="field-group">
                 <label class="field-label" for="skill-entry-input">Add skills or aliases</label>
@@ -259,6 +315,28 @@ careeros extract-skills --limit 500</code></pre>
                   placeholder="Filter jobs by title or company…"
                 />
               </label>
+              <label class="field-group">
+                <span class="field-label">Location</span>
+                <input
+                  id="jobs-location-input"
+                  type="search"
+                  minlength="2"
+                  maxlength="100"
+                  placeholder="e.g. Remote, Bangkok"
+                />
+              </label>
+              <label class="field-group">
+                <span class="field-label">Role family</span>
+                <select id="jobs-role-select"></select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">Seniority</span>
+                <select id="jobs-seniority-select"></select>
+              </label>
+              <label class="field-group">
+                <span class="field-label">Work mode</span>
+                <select id="jobs-workmode-select"></select>
+              </label>
               <button id="jobs-apply-btn" class="primary-btn" type="submit">Search</button>
               <button id="jobs-clear-btn" class="secondary-btn" type="button">Reset</button>
             </form>
@@ -269,7 +347,10 @@ careeros extract-skills --limit 500</code></pre>
           </div>
 
           <div class="section-header-row">
-            <h2>Collected Job Postings</h2>
+            <div>
+              <h2>Collected Job Postings</h2>
+              <p id="jobs-total-label" class="muted-text"></p>
+            </div>
             <div class="pagination-controls">
               <button id="jobs-prev-btn" class="secondary-btn" type="button" disabled>
                 Previous

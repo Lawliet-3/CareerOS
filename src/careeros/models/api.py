@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 from careeros.db.models import IngestionRunStatus, JobStatus
+from careeros.models.job import RoleFamily, SeniorityLevel, WorkMode
 from careeros.models.skill import RequirementLevel, SkillCategory
 
 
@@ -27,6 +28,9 @@ class JobListItem(BaseModel):
     location_text: str | None
     application_url: HttpUrl
     status: JobStatus
+    work_mode: WorkMode = WorkMode.UNKNOWN
+    seniority: SeniorityLevel = SeniorityLevel.UNKNOWN
+    role_family: RoleFamily = RoleFamily.OTHER
     published_at: datetime | None
     skills: list[JobSkillResponse]
 
@@ -68,9 +72,29 @@ class SourceSummaryResponse(BaseModel):
     last_run_finished_at: datetime | None
 
 
+class IngestionRunResponse(BaseModel):
+    id: UUID
+    source_id: UUID
+    source_type: str
+    source_key: str
+    source_display_name: str
+    status: IngestionRunStatus
+    started_at: datetime
+    finished_at: datetime | None
+    jobs_seen: int
+    jobs_created: int
+    jobs_updated: int
+    jobs_unchanged: int
+    jobs_closed: int
+    error_message: str | None
+
+
 class ReadinessRequest(BaseModel):
     skills: list[str] = Field(default_factory=list, max_length=100)
     query: str | None = Field(default=None, min_length=2, max_length=100)
+    work_mode: WorkMode | None = None
+    seniority: SeniorityLevel | None = None
+    role_family: RoleFamily | None = None
     top_skills_limit: int = Field(default=15, ge=1, le=50)
     sample_jobs_limit: int = Field(default=10, ge=1, le=25)
 
@@ -116,6 +140,9 @@ class JobReadinessItem(BaseModel):
     company_name: str
     location_text: str | None
     application_url: HttpUrl
+    work_mode: WorkMode = WorkMode.UNKNOWN
+    seniority: SeniorityLevel = SeniorityLevel.UNKNOWN
+    role_family: RoleFamily = RoleFamily.OTHER
     published_at: datetime | None
     match_ratio: float
     matched_skills: list[JobSkillResponse]
@@ -133,3 +160,45 @@ class ReadinessResponse(BaseModel):
     covered_skills: list[SkillGapItem]
     missing_skills: list[SkillGapItem]
     sample_jobs: list[JobReadinessItem]
+
+
+class CooccurringSkillItem(BaseModel):
+    slug: str
+    name: str
+    category: SkillCategory
+    cooccurrence_count: int
+    conditional_probability: float
+    required_together_count: int
+
+
+class SkillCooccurrenceResponse(BaseModel):
+    base_skill: CanonicalSkillRef
+    base_job_count: int
+    related_skills: list[CooccurringSkillItem]
+
+
+class TrendBucketSummary(BaseModel):
+    bucket_start: date
+    total_jobs: int
+
+
+class SkillTrendPoint(BaseModel):
+    bucket_start: date
+    job_count: int
+    total_jobs: int
+    frequency: float
+
+
+class SkillTrendSeries(BaseModel):
+    slug: str
+    name: str
+    category: SkillCategory
+    total_mentions: int
+    points: list[SkillTrendPoint]
+
+
+class SkillTrendsResponse(BaseModel):
+    bucket: Literal["week", "month"]
+    days: int
+    buckets: list[TrendBucketSummary]
+    series: list[SkillTrendSeries]

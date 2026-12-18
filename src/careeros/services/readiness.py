@@ -69,6 +69,12 @@ async def analyze_role_readiness(
         statement = statement.join(Job.company).where(
             Job.title.ilike(pattern) | Company.name.ilike(pattern)
         )
+    if request.work_mode is not None:
+        statement = statement.where(Job.work_mode == request.work_mode)
+    if request.seniority is not None:
+        statement = statement.where(Job.seniority == request.seniority)
+    if request.role_family is not None:
+        statement = statement.where(Job.role_family == request.role_family)
 
     jobs = list(await session.scalars(statement))
     matching_job_count = len(jobs)
@@ -152,6 +158,9 @@ async def analyze_role_readiness(
                     company_name=job.company.name,
                     location_text=job.location_text,
                     application_url=job.application_url,
+                    work_mode=job.work_mode,
+                    seniority=job.seniority,
+                    role_family=job.role_family,
                     published_at=job.published_at,
                     match_ratio=match_ratio,
                     matched_skills=matched_skill_items,

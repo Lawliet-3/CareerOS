@@ -4,7 +4,8 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from careeros.db.models import Job, JobSkill, JobStatus, Skill
-from careeros.services.skill_extraction import RuleBasedSkillExtractor
+from careeros.services.skill_extraction import RuleBasedSkillExtractor, SkillExtractor
+from careeros.services.skill_ontology import SkillOntologyIndex, load_skill_ontology
 
 
 @dataclass(frozen=True)
@@ -21,10 +22,17 @@ class JobSkillService:
     def __init__(
         self,
         session_factory: async_sessionmaker[AsyncSession],
-        extractor: RuleBasedSkillExtractor | None = None,
+        extractor: SkillExtractor | None = None,
+        ontology: SkillOntologyIndex | None = None,
     ) -> None:
         self._session_factory = session_factory
-        self.extractor = extractor or RuleBasedSkillExtractor()
+        self.extractor: SkillExtractor = extractor or RuleBasedSkillExtractor()
+        if ontology is not None:
+            self.ontology = ontology
+        elif isinstance(self.extractor, RuleBasedSkillExtractor):
+            self.ontology = self.extractor.ontology
+        else:
+            self.ontology = load_skill_ontology()
 
     async def extract_stale_jobs(self, *, limit: int = 100) -> SkillExtractionResult:
         if limit < 1:
@@ -34,7 +42,7 @@ class JobSkillService:
         async with self._session_factory() as session, session.begin():
             skills = {skill.slug: skill for skill in await session.scalars(select(Skill))}
             expected_slugs = {
-                definition.slug for definition in self.extractor.ontology.ontology.skills
+                definition.slug for definition in self.ontology.ontology.skills
             }
             missing = expected_slugs.difference(skills)
             if missing:
@@ -61,10 +69,13 @@ class JobSkillService:
                 await session.execute(delete(JobSkill).where(JobSkill.job_id == job.id))
                 mentions = self.extractor.extract(job.description_text)
                 for mention in mentions:
+                    skill_row = skills.get(mention.skill_slug)
+                    if skill_row is None:
+                        continue
                     session.add(
                         JobSkill(
                             job_id=job.id,
-                            skill_id=skills[mention.skill_slug].id,
+                            skill_id=skill_row.id,
                             requirement=mention.requirement,
                             evidence_text=mention.evidence_text,
                             confidence=mention.confidence,
