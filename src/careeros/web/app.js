@@ -46,8 +46,10 @@ const state = {
   activeTab: "market",
   catalog: [],
   sources: [],
+  ingestionRuns: [],
   marketStats: [],
   trends: null,
+  compensation: [],
   cooccurrence: null,
   marketQuery: "",
   marketCategory: "",
@@ -57,6 +59,7 @@ const state = {
   selectedSkills: new Map(),
   catalogSearch: "",
   readinessResult: null,
+  transitionResult: null,
   jobsStatus: "active",
   jobsQuery: "",
   jobsLocation: "",
@@ -120,6 +123,32 @@ function formatPct(value) {
   return `${Math.round((Number(value) || 0) * 100)}%`;
 }
 
+function formatMoney(amount, currency = "USD") {
+  if (amount === null || amount === undefined) return "";
+  const prefix = currency === "USD" ? "$" : `${currency} `;
+  if (amount >= 1000) {
+    const rounded = Math.round(amount / 1000);
+    return `${prefix}${rounded}k`;
+  }
+  return `${prefix}${amount}`;
+}
+
+function formatSalary(job) {
+  if (job.salary_min === null && job.salary_max === null) return "";
+  const currency = job.salary_currency || "USD";
+  const intervalLabel =
+    job.salary_interval === "hourly"
+      ? " / hr"
+      : job.salary_interval === "monthly"
+        ? " / mo"
+        : job.salary_interval === "yearly"
+          ? " / yr"
+          : "";
+  const low = formatMoney(job.salary_min ?? job.salary_max, currency);
+  const high = formatMoney(job.salary_max ?? job.salary_min, currency);
+  return low === high ? `${low}${intervalLabel}` : `${low}–${high}${intervalLabel}`;
+}
+
 function formatDate(iso) {
   if (!iso) return "Unscheduled";
   const parsed = new Date(iso);
@@ -142,19 +171,23 @@ function populateSelect(id, options) {
 function renderFacetTags(job) {
   const tags = [];
   if (job.role_family && job.role_family !== "other") {
-    tags.push(ROLE_FAMILY_LABELS[job.role_family] || job.role_family);
+    tags.push({ label: ROLE_FAMILY_LABELS[job.role_family] || job.role_family, cls: "facet-tag" });
   }
   if (job.seniority && job.seniority !== "unknown") {
-    tags.push(SENIORITY_LABELS[job.seniority] || job.seniority);
+    tags.push({ label: SENIORITY_LABELS[job.seniority] || job.seniority, cls: "facet-tag" });
   }
   if (job.work_mode && job.work_mode !== "unknown") {
-    tags.push(WORK_MODE_LABELS[job.work_mode] || job.work_mode);
+    tags.push({ label: WORK_MODE_LABELS[job.work_mode] || job.work_mode, cls: "facet-tag" });
+  }
+  const salaryText = formatSalary(job);
+  if (salaryText) {
+    tags.push({ label: salaryText, cls: "facet-tag salary-tag" });
   }
   if (tags.length === 0) return null;
   return el(
     "div",
     { className: "facet-tags" },
-    tags.map((label) => el("span", { className: "facet-tag" }, label))
+    tags.map((item) => el("span", { className: item.cls }, item.label))
   );
 }
 
@@ -195,7 +228,7 @@ async function fetchJson(url, options = {}) {
 }
 
 function setActiveTab(tabName) {
-  const validTabs = new Set(["market", "readiness", "jobs"]);
+  const validTabs = new Set(["market", "readiness", "transitions", "jobs", "ops"]);
   const nextTab = validTabs.has(tabName) ? tabName : "market";
   state.activeTab = nextTab;
 
@@ -413,7 +446,13 @@ function renderTrends() {
 
   if (!data || data.series.length === 0) {
     meta.textContent = "No dated postings in the last 90 days match the current filter.";
-    list.append(el("p", { className: "muted-text" }, "Weekly trend bars will appear once dated jobs are extracted."));
+    list.append(
+      el(
+        "p",
+        { className: "muted-text" },
+        "Weekly trend bars will appear once dated jobs are extracted."
+      )
+    );
     return;
   }
 
@@ -449,6 +488,72 @@ function renderTrends() {
       )
     );
   }
+}
+
+function renderCompensation() {
+  const root = document.getElementById("compensation-list");
+  const meta = document.getElementById("compensation-meta");
+  root.replaceChildren();
+
+  if (state.compensation.length === 0) {
+    meta.textContent = "No disclosed yearly USD salary ranges match the current filter.";
+    root.append(
+      el(
+        "p",
+        { className: "muted-text" },
+        "Compensation bands appear automatically as salaried ATS postings are ingested."
+      )
+    );
+    return;
+  }
+
+  meta.textContent = `Median yearly USD salary bands across ${state.compensation.length} observed skills.`;
+  root.append(
+    el(
+      "div",
+      { className: "table-wrap" },
+      el(
+        "table",
+        { className: "data-table" },
+        el(
+          "thead",
+          {},
+          el(
+            "tr",
+            {},
+            el("th", {}, "Skill"),
+            el("th", {}, "Salaried Jobs"),
+            el("th", {}, "Median Range"),
+            el("th", {}, "Median Midpoint"),
+            el("th", {}, "P25 – P75 Midpoint")
+          )
+        ),
+        el(
+          "tbody",
+          {},
+          state.compensation.map((item) =>
+            el(
+              "tr",
+              {},
+              el("td", {}, el("strong", {}, item.name)),
+              el("td", {}, String(item.job_count)),
+              el(
+                "td",
+                {},
+                `${formatMoney(item.median_min, item.currency)} – ${formatMoney(item.median_max, item.currency)}`
+              ),
+              el("td", {}, formatMoney(item.median_midpoint, item.currency)),
+              el(
+                "td",
+                {},
+                `${formatMoney(item.p25_midpoint, item.currency)} – ${formatMoney(item.p75_midpoint, item.currency)}`
+              )
+            )
+          )
+        )
+      )
+    )
+  );
 }
 
 function renderSelectedSkillsTray() {
@@ -684,6 +789,19 @@ function renderReadinessResults() {
     )
   );
 
+  if (Array.isArray(data.extracted_from_text) && data.extracted_from_text.length > 0) {
+    root.append(
+      el(
+        "div",
+        { className: "surface-card resolution-summary" },
+        el("span", { className: "field-label" }, "Extracted from resume text:"),
+        data.extracted_from_text.map((skill) =>
+          el("span", { className: "badge badge-preferred" }, skill.name)
+        )
+      )
+    );
+  }
+
   if (data.matched_user_skills.length > 0 || data.unrecognized_skills.length > 0) {
     root.append(
       el(
@@ -800,6 +918,162 @@ function renderReadinessResults() {
   }
 }
 
+function renderTransitionSkillItem(item, isNetNew) {
+  const evidenceNodes = item.sample_evidence.map((ev) =>
+    el(
+      "div",
+      { className: "evidence-quote" },
+      el("p", {}, ev.evidence_text || "Matched in posting description."),
+      el(
+        "div",
+        { className: "evidence-source" },
+        requirementBadge(ev.requirement),
+        el("span", {}, `${ev.company_name} — ${ev.job_title}`),
+        el(
+          "a",
+          {
+            href: safeHref(ev.application_url),
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+          "View posting"
+        )
+      )
+    )
+  );
+
+  const deltaSign = item.frequency_delta >= 0 ? "+" : "";
+  return el(
+    "div",
+    { className: "gap-item" },
+    el(
+      "div",
+      { className: "gap-item-head" },
+      el(
+        "div",
+        {},
+        el("strong", {}, item.name),
+        " ",
+        el("span", { className: "skill-row-category" }, CATEGORY_LABELS[item.category] || item.category)
+      ),
+      el(
+        "div",
+        { className: "gap-metrics" },
+        el(
+          "span",
+          { className: `badge ${isNetNew ? "badge-gap" : "badge-required"}` },
+          `${formatPct(item.source_frequency)} → ${formatPct(item.target_frequency)} (${deltaSign}${formatPct(item.frequency_delta)})`
+        ),
+        el(
+          "span",
+          { className: "muted-text" },
+          `Target jobs: ${item.target_job_count} (Req ${item.target_required_count})`
+        )
+      )
+    ),
+    evidenceNodes.length > 0
+      ? el(
+          "details",
+          { className: "evidence-details", open: isNetNew },
+          el("summary", {}, `Target posting evidence (${evidenceNodes.length})`),
+          el("div", { className: "evidence-list" }, evidenceNodes)
+        )
+      : null
+  );
+}
+
+function renderTransitionsResults() {
+  const root = document.getElementById("transitions-results");
+  root.replaceChildren();
+  const data = state.transitionResult;
+  if (!data) return;
+
+  root.append(
+    el(
+      "div",
+      { className: "kpi-grid" },
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Skill Overlap"),
+        el("div", { className: "kpi-value accent" }, formatPct(data.overlap_score)),
+        el("div", { className: "kpi-sub" }, "Cosine demand similarity")
+      ),
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Source Jobs"),
+        el("div", { className: "kpi-value" }, String(data.source_job_count)),
+        el("div", { className: "kpi-sub" }, "Current cohort")
+      ),
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Target Jobs"),
+        el("div", { className: "kpi-value" }, String(data.target_job_count)),
+        el("div", { className: "kpi-sub" }, "Target cohort")
+      ),
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Net-New Skills"),
+        el("div", { className: "kpi-value" }, String(data.net_new_skills.length)),
+        el("div", { className: "kpi-sub" }, `${data.transferable_skills.length} transferable`)
+      )
+    )
+  );
+
+  root.append(
+    el(
+      "div",
+      { className: "surface-card" },
+      el("h3", {}, "Net-New Target Skills"),
+      el(
+        "p",
+        { className: "muted-text" },
+        data.net_new_skills.length > 0
+          ? "Skills present in the target cohort but absent from the source cohort."
+          : "No net-new skills found for this transition pair."
+      ),
+      data.net_new_skills.length > 0
+        ? el(
+            "div",
+            { className: "gap-list" },
+            data.net_new_skills.map((item) => renderTransitionSkillItem(item, true))
+          )
+        : null
+    )
+  );
+
+  if (data.transferable_skills.length > 0) {
+    root.append(
+      el(
+        "div",
+        { className: "surface-card" },
+        el("h3", {}, "Transferable Skills"),
+        el(
+          "div",
+          { className: "gap-list" },
+          data.transferable_skills.map((item) => renderTransitionSkillItem(item, false))
+        )
+      )
+    );
+  }
+
+  if (data.deemphasized_skills.length > 0) {
+    root.append(
+      el(
+        "div",
+        { className: "surface-card resolution-summary" },
+        el("span", { className: "field-label" }, "De-emphasized from source:"),
+        data.deemphasized_skills.map((item) =>
+          el("span", { className: "badge badge-mentioned" }, `${item.name} (${formatPct(item.source_frequency)})`)
+        )
+      )
+    );
+  }
+}
+
 function renderJobsList(jobs) {
   const root = document.getElementById("jobs-list");
   root.replaceChildren();
@@ -908,6 +1182,73 @@ function renderJobsList(jobs) {
   }
 }
 
+function renderOpsTables() {
+  const sourcesBody = document.getElementById("ops-sources-body");
+  sourcesBody.replaceChildren();
+  if (state.sources.length === 0) {
+    sourcesBody.append(
+      el("tr", {}, el("td", { colSpan: 6, className: "muted-text" }, "No sources recorded yet."))
+    );
+  } else {
+    for (const src of state.sources) {
+      sourcesBody.append(
+        el(
+          "tr",
+          {},
+          el("td", {}, el("strong", {}, src.display_name), " ", el("span", { className: "muted-text" }, `(${src.source_key})`)),
+          el("td", {}, src.source_type),
+          el("td", {}, String(src.active_job_count)),
+          el("td", {}, src.is_enabled ? "Yes" : "No"),
+          el("td", {}, src.last_run_status || "—"),
+          el("td", {}, src.last_run_finished_at ? formatDate(src.last_run_finished_at) : "—")
+        )
+      );
+    }
+  }
+
+  const runsBody = document.getElementById("ops-runs-body");
+  runsBody.replaceChildren();
+  if (state.ingestionRuns.length === 0) {
+    runsBody.append(
+      el("tr", {}, el("td", { colSpan: 9, className: "muted-text" }, "No ingestion runs match filters."))
+    );
+  } else {
+    for (const run of state.ingestionRuns) {
+      runsBody.append(
+        el(
+          "tr",
+          {},
+          el("td", {}, formatDate(run.started_at)),
+          el("td", {}, `${run.source_display_name} (${run.source_type})`),
+          el(
+            "td",
+            {},
+            el(
+              "span",
+              {
+                className: `badge ${
+                  run.status === "succeeded"
+                    ? "badge-required"
+                    : run.status === "failed"
+                      ? "badge-gap"
+                      : "badge-mentioned"
+                }`,
+              },
+              run.status
+            )
+          ),
+          el("td", {}, String(run.jobs_seen)),
+          el("td", {}, String(run.jobs_created)),
+          el("td", {}, String(run.jobs_updated)),
+          el("td", {}, String(run.jobs_unchanged)),
+          el("td", {}, String(run.jobs_closed)),
+          el("td", {}, run.error_message || "—")
+        )
+      );
+    }
+  }
+}
+
 async function openJobDrawer(jobId) {
   const backdrop = document.getElementById("drawer-backdrop");
   const drawer = document.getElementById("job-drawer");
@@ -991,6 +1332,17 @@ async function loadSourcesAndCatalog() {
   state.catalog = catalog;
   renderCatalogPicker();
   renderSummaryStrip();
+  renderOpsTables();
+}
+
+async function loadIngestionRuns() {
+  const params = new URLSearchParams({ limit: "50" });
+  const sourceType = document.getElementById("ops-source-type-select").value;
+  const statusVal = document.getElementById("ops-status-select").value;
+  if (sourceType) params.set("source_type", sourceType);
+  if (statusVal) params.set("status", statusVal);
+  state.ingestionRuns = await fetchJson(`/v1/ingestion-runs?${params.toString()}`);
+  renderOpsTables();
 }
 
 async function loadCooccurrence(skillSlug) {
@@ -1025,6 +1377,24 @@ async function loadTrends() {
   renderTrends();
 }
 
+async function loadCompensation() {
+  const params = new URLSearchParams({ currency: "USD", limit: "15" });
+  if (state.marketQuery.trim().length >= 2) {
+    params.set("query", state.marketQuery.trim());
+  }
+  if (state.marketRoleFamily) {
+    params.set("role_family", state.marketRoleFamily);
+  }
+  if (state.marketSeniority) {
+    params.set("seniority", state.marketSeniority);
+  }
+  if (state.marketWorkMode) {
+    params.set("work_mode", state.marketWorkMode);
+  }
+  state.compensation = await fetchJson(`/v1/skills/compensation?${params.toString()}`);
+  renderCompensation();
+}
+
 async function loadMarketStats() {
   const params = new URLSearchParams({ limit: "50" });
   if (state.marketQuery.trim().length >= 2) {
@@ -1045,6 +1415,7 @@ async function loadMarketStats() {
   const [stats] = await Promise.all([
     fetchJson(`/v1/skills/stats?${params.toString()}`),
     loadTrends(),
+    loadCompensation(),
   ]);
   state.marketStats = stats;
   renderMarketStats();
@@ -1100,6 +1471,60 @@ async function runReadinessAnalysis() {
   renderReadinessResults();
 }
 
+async function runResumeTextReadiness() {
+  const resumeText = document.getElementById("resume-text-input").value.trim();
+  if (resumeText.length < 10) {
+    showAlert("Please paste at least 10 characters of resume or bio text.");
+    return;
+  }
+  addSkillTermsFromInput();
+  const payload = {
+    resume_text: resumeText,
+    extra_skills: Array.from(state.selectedSkills.entries()).map(([key, label]) =>
+      key.startsWith("raw:") ? label : key
+    ),
+    query: document.getElementById("readiness-query-input").value.trim() || null,
+    role_family: document.getElementById("readiness-role-select").value || null,
+    seniority: document.getElementById("readiness-seniority-select").value || null,
+    work_mode: document.getElementById("readiness-workmode-select").value || null,
+  };
+  const data = await fetchJson("/v1/readiness/from-text", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  state.readinessResult = data;
+  for (const sk of data.extracted_from_text || []) {
+    state.selectedSkills.set(sk.slug, sk.name);
+  }
+  renderSelectedSkillsTray();
+  renderCatalogPicker();
+  renderReadinessResults();
+}
+
+async function runRoleTransition() {
+  const payload = {
+    source: {
+      query: document.getElementById("trans-source-query").value.trim() || null,
+      role_family: document.getElementById("trans-source-role").value || null,
+      seniority: document.getElementById("trans-source-seniority").value || null,
+      work_mode: document.getElementById("trans-source-workmode").value || null,
+    },
+    target: {
+      query: document.getElementById("trans-target-query").value.trim() || null,
+      role_family: document.getElementById("trans-target-role").value || null,
+      seniority: document.getElementById("trans-target-seniority").value || null,
+      work_mode: document.getElementById("trans-target-workmode").value || null,
+    },
+  };
+  state.transitionResult = await fetchJson("/v1/transitions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  renderTransitionsResults();
+}
+
 function wireEvents() {
   for (const btn of document.querySelectorAll(".tab-btn")) {
     btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
@@ -1108,7 +1533,12 @@ function wireEvents() {
   document.getElementById("refresh-all-btn").addEventListener("click", async () => {
     showAlert("");
     try {
-      await Promise.all([loadSourcesAndCatalog(), loadMarketStats(), loadJobs()]);
+      await Promise.all([
+        loadSourcesAndCatalog(),
+        loadIngestionRuns(),
+        loadMarketStats(),
+        loadJobs(),
+      ]);
     } catch (err) {
       showAlert(err.message);
     }
@@ -1183,6 +1613,25 @@ function wireEvents() {
     }
   });
 
+  document.getElementById("analyze-resume-btn").addEventListener("click", async () => {
+    showAlert("");
+    try {
+      await runResumeTextReadiness();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("transition-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAlert("");
+    try {
+      await runRoleTransition();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
   document.getElementById("jobs-filter-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     showAlert("");
@@ -1251,6 +1700,16 @@ function wireEvents() {
     }
   });
 
+  document.getElementById("ops-runs-filter-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAlert("");
+    try {
+      await loadIngestionRuns();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
   document.getElementById("drawer-close-btn").addEventListener("click", closeJobDrawer);
   document.getElementById("drawer-backdrop").addEventListener("click", closeJobDrawer);
   document.addEventListener("keydown", (event) => {
@@ -1267,6 +1726,12 @@ async function init() {
   populateSelect("readiness-role-select", ROLE_FAMILY_LABELS);
   populateSelect("readiness-seniority-select", SENIORITY_LABELS);
   populateSelect("readiness-workmode-select", WORK_MODE_LABELS);
+  populateSelect("trans-source-role", ROLE_FAMILY_LABELS);
+  populateSelect("trans-source-seniority", SENIORITY_LABELS);
+  populateSelect("trans-source-workmode", WORK_MODE_LABELS);
+  populateSelect("trans-target-role", ROLE_FAMILY_LABELS);
+  populateSelect("trans-target-seniority", SENIORITY_LABELS);
+  populateSelect("trans-target-workmode", WORK_MODE_LABELS);
   populateSelect("jobs-role-select", ROLE_FAMILY_LABELS);
   populateSelect("jobs-seniority-select", SENIORITY_LABELS);
   populateSelect("jobs-workmode-select", WORK_MODE_LABELS);
@@ -1279,7 +1744,12 @@ async function init() {
     setActiveTab(initialHash);
   }
   try {
-    await Promise.all([loadSourcesAndCatalog(), loadMarketStats(), loadJobs()]);
+    await Promise.all([
+      loadSourcesAndCatalog(),
+      loadIngestionRuns(),
+      loadMarketStats(),
+      loadJobs(),
+    ]);
   } catch (err) {
     showAlert(err.message);
   }

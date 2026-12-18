@@ -1030,6 +1030,107 @@ select:hover {
   opacity: 0.85;
 }
 
+textarea {
+  font: inherit;
+  color: inherit;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+textarea:hover {
+  border-color: var(--ink-muted);
+}
+
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.transition-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.transition-cohorts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cohort-box {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cohort-box legend {
+  padding: 0 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.ops-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.data-table th {
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.data-table tr:last-child td {
+  border-bottom: none;
+}
+
+.salary-tag {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: hsl(173 42% 80%);
+}
+
+.tab-nav {
+  overflow-x: auto;
+}
+
 @media (max-width: 920px) {
   .status-strip {
     grid-template-columns: repeat(3, 1fr);
@@ -1039,7 +1140,8 @@ select:hover {
     border-top: 1px solid var(--border);
     padding-top: 10px;
   }
-  .readiness-layout {
+  .readiness-layout,
+  .transition-cohorts {
     grid-template-columns: 1fr;
   }
   .kpi-grid {
