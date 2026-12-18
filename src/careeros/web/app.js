@@ -1,0 +1,999 @@
+"use strict";
+
+const CATEGORY_LABELS = {
+  language: "Languages",
+  framework: "Frameworks",
+  ai_ml: "AI & ML",
+  database: "Databases",
+  data: "Data",
+  devops: "DevOps",
+  cloud: "Cloud",
+  practice: "Practices",
+};
+
+const state = {
+  activeTab: "market",
+  catalog: [],
+  sources: [],
+  marketStats: [],
+  marketQuery: "",
+  marketCategory: "",
+  selectedSkills: new Map(),
+  catalogSearch: "",
+  readinessResult: null,
+  jobsStatus: "active",
+  jobsQuery: "",
+  jobsSkill: "",
+  jobsOffset: 0,
+  jobsLimit: 20,
+};
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined) continue;
+    if (key === "className") {
+      node.className = value;
+    } else if (key === "style") {
+      node.setAttribute("style", String(value));
+    } else if (key === "dataset") {
+      for (const [dk, dv] of Object.entries(value)) {
+        node.dataset[dk] = dv;
+      }
+    } else if (key.startsWith("on") && typeof value === "function") {
+      node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (key in node && key !== "role" && !key.startsWith("aria-")) {
+      node[key] = value;
+    } else {
+      node.setAttribute(key, String(value));
+    }
+  }
+  for (const child of children) {
+    if (child === null || child === undefined) continue;
+    if (Array.isArray(child)) {
+      for (const nested of child) {
+        if (nested !== null && nested !== undefined) {
+          node.append(typeof nested === "string" ? document.createTextNode(nested) : nested);
+        }
+      }
+    } else {
+      node.append(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+  }
+  return node;
+}
+
+function safeHref(url) {
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    return "#";
+  }
+  return "#";
+}
+
+function formatPct(value) {
+  return `${Math.round((Number(value) || 0) * 100)}%`;
+}
+
+function formatDate(iso) {
+  if (!iso) return "Unscheduled";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "Unknown date";
+  return parsed.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function showAlert(message) {
+  const banner = document.getElementById("global-alert");
+  if (!message) {
+    banner.hidden = true;
+    banner.textContent = "";
+    return;
+  }
+  banner.textContent = message;
+  banner.hidden = false;
+}
+
+async function fetchJson(url, options = {}) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const errBody = await response.json();
+      if (typeof errBody.detail === "string") {
+        detail = errBody.detail;
+      } else if (Array.isArray(errBody.detail) && errBody.detail[0]?.msg) {
+        detail = errBody.detail[0].msg;
+      }
+    } catch {
+      // Keep status message fallback
+    }
+    throw new Error(detail);
+  }
+  return response.json();
+}
+
+function setActiveTab(tabName) {
+  const validTabs = new Set(["market", "readiness", "jobs"]);
+  const nextTab = validTabs.has(tabName) ? tabName : "market";
+  state.activeTab = nextTab;
+
+  for (const btn of document.querySelectorAll(".tab-btn")) {
+    const isSelected = btn.dataset.tab === nextTab;
+    btn.classList.toggle("is-active", isSelected);
+    btn.setAttribute("aria-selected", String(isSelected));
+  }
+  for (const panel of document.querySelectorAll(".tab-panel")) {
+    const isSelected = panel.id === `tab-${nextTab}`;
+    panel.hidden = !isSelected;
+    panel.classList.toggle("is-active", isSelected);
+  }
+  if (window.location.hash !== `#${nextTab}`) {
+    window.history.replaceState(null, "", `#${nextTab}`);
+  }
+}
+
+function renderSummaryStrip() {
+  const totalSources = state.sources.length;
+  const activeJobs = state.sources.reduce((sum, src) => sum + (src.active_job_count || 0), 0);
+  const fallbackActive =
+    state.marketStats.length > 0 ? state.marketStats[0].active_job_count || 0 : 0;
+  const displayedJobs = activeJobs || fallbackActive;
+
+  document.getElementById("summary-sources").textContent = String(totalSources);
+  document.getElementById("summary-jobs").textContent = String(displayedJobs);
+  document.getElementById("summary-skills").textContent = String(state.marketStats.length);
+
+  const badgesRoot = document.getElementById("source-badges");
+  badgesRoot.replaceChildren();
+  if (state.sources.length === 0) {
+    badgesRoot.append(el("span", { className: "muted-text" }, "No job boards ingested yet."));
+  } else {
+    for (const src of state.sources) {
+      badgesRoot.append(
+        el(
+          "span",
+          { className: "source-pill" },
+          el("span", { className: "source-type" }, src.source_type),
+          el("strong", {}, src.display_name),
+          el("span", { className: "muted-text" }, `${src.active_job_count} open`)
+        )
+      );
+    }
+  }
+
+  document.getElementById("empty-onboarding").hidden = displayedJobs > 0 || totalSources > 0;
+}
+
+function renderCategoryChips() {
+  const bar = document.getElementById("market-category-bar");
+  bar.replaceChildren();
+  const options = [["", "All categories"], ...Object.entries(CATEGORY_LABELS)];
+  for (const [value, label] of options) {
+    const btn = el(
+      "button",
+      {
+        type: "button",
+        className: `chip-btn ${state.marketCategory === value ? "is-active" : ""}`,
+        onClick: async () => {
+          state.marketCategory = value;
+          renderCategoryChips();
+          await loadMarketStats();
+        },
+      },
+      label
+    );
+    bar.append(btn);
+  }
+}
+
+function renderMarketStats() {
+  const root = document.getElementById("market-skills-list");
+  const meta = document.getElementById("market-meta");
+  root.replaceChildren();
+
+  if (state.marketStats.length === 0) {
+    meta.textContent = "No extracted skill statistics match the current filter.";
+    root.append(
+      el(
+        "p",
+        { className: "muted-text" },
+        "Ingest jobs and run skill extraction (or clear filters) to populate market frequencies."
+      )
+    );
+    return;
+  }
+
+  const denominator = state.marketStats[0].active_job_count || 0;
+  meta.textContent = `Showing top ${state.marketStats.length} skills across ${denominator} matching active jobs. Click a skill to inspect postings.`;
+
+  for (const item of state.marketStats) {
+    const total = Math.max(item.job_count, 1);
+    const pctWidth = Math.max(Math.min(item.frequency * 100, 100), 2);
+    const reqRatio = (item.required_count / total) * 100;
+    const prefRatio = (item.preferred_count / total) * 100;
+    const menRatio = Math.max(0, 100 - reqRatio - prefRatio);
+
+    const track = el(
+      "div",
+      { className: "bar-track" },
+      el("div", {
+        className: "bar-seg-required",
+        style: `width: ${(pctWidth * reqRatio) / 100}%`,
+        title: `Required: ${item.required_count}`,
+      }),
+      el("div", {
+        className: "bar-seg-preferred",
+        style: `width: ${(pctWidth * prefRatio) / 100}%`,
+        title: `Preferred: ${item.preferred_count}`,
+      }),
+      el("div", {
+        className: "bar-seg-mentioned",
+        style: `width: ${(pctWidth * menRatio) / 100}%`,
+        title: `Mentioned: ${item.mentioned_count}`,
+      })
+    );
+
+    const row = el(
+      "button",
+      {
+        type: "button",
+        className: "skill-bar-row",
+        onClick: async () => {
+          state.jobsSkill = item.slug;
+          state.jobsOffset = 0;
+          setActiveTab("jobs");
+          await loadJobs();
+        },
+      },
+      el(
+        "div",
+        { className: "skill-row-label" },
+        el("span", { className: "skill-row-name" }, item.name),
+        el("span", { className: "skill-row-category" }, CATEGORY_LABELS[item.category] || item.category)
+      ),
+      track,
+      el(
+        "div",
+        { className: "skill-row-stats" },
+        el("span", { className: "skill-row-pct" }, `${formatPct(item.frequency)} (${item.job_count})`),
+        el(
+          "span",
+          { className: "skill-row-counts" },
+          `Req ${item.required_count} · Pref ${item.preferred_count} · Men ${item.mentioned_count}`
+        )
+      )
+    );
+    root.append(row);
+  }
+}
+
+function renderSelectedSkillsTray() {
+  const tray = document.getElementById("selected-skills-tray");
+  tray.replaceChildren();
+  if (state.selectedSkills.size === 0) {
+    tray.append(el("span", { className: "muted-text" }, "No skills selected yet."));
+    return;
+  }
+  for (const [key, label] of state.selectedSkills.entries()) {
+    tray.append(
+      el(
+        "span",
+        { className: "selected-chip" },
+        label,
+        el(
+          "button",
+          {
+            type: "button",
+            "aria-label": `Remove ${label}`,
+            onClick: () => {
+              state.selectedSkills.delete(key);
+              renderSelectedSkillsTray();
+              renderCatalogPicker();
+            },
+          },
+          "×"
+        )
+      )
+    );
+  }
+}
+
+function renderCatalogPicker() {
+  const picker = document.getElementById("catalog-picker");
+  const countEl = document.getElementById("catalog-count");
+  picker.replaceChildren();
+
+  const filter = state.catalogSearch.trim().toLowerCase();
+  const filtered = state.catalog.filter((item) => {
+    if (!filter) return true;
+    return (
+      item.name.toLowerCase().includes(filter) ||
+      item.slug.toLowerCase().includes(filter) ||
+      item.aliases.some((alias) => alias.toLowerCase().includes(filter))
+    );
+  });
+
+  countEl.textContent = `${filtered.length} skills`;
+  for (const item of filtered) {
+    const isSelected = state.selectedSkills.has(item.slug);
+    picker.append(
+      el(
+        "button",
+        {
+          type: "button",
+          className: `chip-btn ${isSelected ? "is-active" : ""}`,
+          "aria-pressed": String(isSelected),
+          onClick: () => {
+            if (isSelected) {
+              state.selectedSkills.delete(item.slug);
+            } else {
+              state.selectedSkills.set(item.slug, item.name);
+            }
+            renderSelectedSkillsTray();
+            renderCatalogPicker();
+          },
+        },
+        item.name
+      )
+    );
+  }
+}
+
+function addSkillTermsFromInput() {
+  const input = document.getElementById("skill-entry-input");
+  const rawTerms = input.value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (rawTerms.length === 0) return;
+
+  for (const term of rawTerms) {
+    const folded = term.toLowerCase();
+    const matched = state.catalog.find(
+      (item) =>
+        item.slug.toLowerCase() === folded ||
+        item.name.toLowerCase() === folded ||
+        item.aliases.some((alias) => alias.toLowerCase() === folded)
+    );
+    if (matched) {
+      state.selectedSkills.set(matched.slug, matched.name);
+    } else {
+      state.selectedSkills.set(`raw:${folded}`, term);
+    }
+  }
+  input.value = "";
+  renderSelectedSkillsTray();
+  renderCatalogPicker();
+}
+
+function requirementBadge(requirement) {
+  const cls =
+    requirement === "required"
+      ? "badge-required"
+      : requirement === "preferred"
+        ? "badge-preferred"
+        : "badge-mentioned";
+  return el("span", { className: `badge ${cls}` }, requirement);
+}
+
+function renderGapCard(item, isMissing) {
+  const evidenceNodes = item.sample_evidence.map((ev) =>
+    el(
+      "div",
+      { className: "evidence-quote" },
+      el("p", {}, ev.evidence_text || "Matched in posting description."),
+      el(
+        "div",
+        { className: "evidence-source" },
+        requirementBadge(ev.requirement),
+        el("span", {}, `${ev.company_name} — ${ev.job_title}`),
+        el(
+          "a",
+          {
+            href: safeHref(ev.application_url),
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+          "View posting"
+        )
+      )
+    )
+  );
+
+  return el(
+    "div",
+    { className: "gap-item" },
+    el(
+      "div",
+      { className: "gap-item-head" },
+      el(
+        "div",
+        {},
+        el("strong", {}, item.name),
+        " ",
+        el("span", { className: "skill-row-category" }, CATEGORY_LABELS[item.category] || item.category)
+      ),
+      el(
+        "div",
+        { className: "gap-metrics" },
+        el(
+          "span",
+          { className: `badge ${isMissing ? "badge-gap" : "badge-required"}` },
+          `${formatPct(item.frequency)} of roles`
+        ),
+        el(
+          "span",
+          { className: "muted-text" },
+          `Req ${item.required_count} · Pref ${item.preferred_count} · Men ${item.mentioned_count}`
+        ),
+        el(
+          "button",
+          {
+            type: "button",
+            className: "text-btn",
+            onClick: async () => {
+              state.jobsSkill = item.slug;
+              state.jobsOffset = 0;
+              setActiveTab("jobs");
+              await loadJobs();
+            },
+          },
+          "Explore jobs"
+        )
+      )
+    ),
+    evidenceNodes.length > 0
+      ? el(
+          "details",
+          { className: "evidence-details", open: isMissing },
+          el("summary", {}, `Evidence excerpts (${evidenceNodes.length})`),
+          el("div", { className: "evidence-list" }, evidenceNodes)
+        )
+      : null
+  );
+}
+
+function renderReadinessResults() {
+  const root = document.getElementById("readiness-results");
+  root.replaceChildren();
+  const data = state.readinessResult;
+  if (!data) return;
+
+  root.append(
+    el(
+      "div",
+      { className: "kpi-grid" },
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Readiness Score"),
+        el("div", { className: "kpi-value accent" }, formatPct(data.readiness_score)),
+        el("div", { className: "kpi-sub" }, "Demand-weighted coverage")
+      ),
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Required Coverage"),
+        el("div", { className: "kpi-value" }, formatPct(data.required_skill_coverage)),
+        el("div", { className: "kpi-sub" }, "Across required mentions")
+      ),
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Matching Active Jobs"),
+        el("div", { className: "kpi-value" }, String(data.matching_job_count)),
+        el("div", { className: "kpi-sub" }, `${data.extracted_job_count} with extracted skills`)
+      ),
+      el(
+        "div",
+        { className: "kpi-card" },
+        el("span", { className: "metric-label" }, "Recognized Skills"),
+        el("div", { className: "kpi-value" }, String(data.matched_user_skills.length)),
+        el(
+          "div",
+          { className: "kpi-sub" },
+          data.unrecognized_skills.length
+            ? `${data.unrecognized_skills.length} outside ontology`
+            : "All mapped to ontology"
+        )
+      )
+    )
+  );
+
+  if (data.matched_user_skills.length > 0 || data.unrecognized_skills.length > 0) {
+    root.append(
+      el(
+        "div",
+        { className: "surface-card resolution-summary" },
+        el("span", { className: "field-label" }, "Evaluated profile:"),
+        data.matched_user_skills.map((skill) =>
+          el("span", { className: "badge badge-required" }, skill.name)
+        ),
+        data.unrecognized_skills.map((term) =>
+          el("span", { className: "badge badge-warn" }, `Unrecognized: ${term}`)
+        )
+      )
+    );
+  }
+
+  const gapsCard = el(
+    "div",
+    { className: "surface-card" },
+    el("h3", {}, "Priority Skill Gaps"),
+    el(
+      "p",
+      { className: "muted-text" },
+      data.missing_skills.length > 0
+        ? "Highest-demand skills absent from your selected profile, ranked by required mentions."
+        : data.matching_job_count === 0
+          ? "No active jobs matched this query."
+          : "Your selected skills cover all extracted skills in matching roles."
+    ),
+    data.missing_skills.length > 0
+      ? el(
+          "div",
+          { className: "gap-list" },
+          data.missing_skills.map((item) => renderGapCard(item, true))
+        )
+      : null
+  );
+  root.append(gapsCard);
+
+  if (data.covered_skills.length > 0) {
+    root.append(
+      el(
+        "div",
+        { className: "surface-card" },
+        el("h3", {}, "Covered Market Strengths"),
+        el(
+          "div",
+          { className: "gap-list" },
+          data.covered_skills.map((item) => renderGapCard(item, false))
+        )
+      )
+    );
+  }
+
+  if (data.sample_jobs.length > 0) {
+    root.append(
+      el(
+        "div",
+        { className: "surface-card" },
+        el("h3", {}, "Top Matching Open Roles"),
+        el(
+          "div",
+          { className: "gap-list" },
+          data.sample_jobs.map((job) =>
+            el(
+              "div",
+              { className: "gap-item" },
+              el(
+                "div",
+                { className: "gap-item-head" },
+                el(
+                  "div",
+                  {},
+                  el("span", { className: "job-card-company" }, job.company_name),
+                  el("div", { className: "job-card-title" }, job.title),
+                  el(
+                    "div",
+                    { className: "job-card-meta" },
+                    `${job.location_text || "Location unspecified"} · ${formatDate(job.published_at)}`
+                  )
+                ),
+                el(
+                  "div",
+                  { className: "gap-metrics" },
+                  el("span", { className: "badge badge-required" }, `${formatPct(job.match_ratio)} match`),
+                  el(
+                    "button",
+                    {
+                      type: "button",
+                      className: "secondary-btn",
+                      onClick: () => openJobDrawer(job.id),
+                    },
+                    "Inspect"
+                  )
+                )
+              ),
+              el(
+                "div",
+                { className: "skill-tags" },
+                job.matched_skills.map((sk) =>
+                  el("span", { className: "badge badge-required" }, `✓ ${sk.name}`)
+                ),
+                job.missing_skills.map((sk) =>
+                  el("span", { className: "badge badge-gap" }, `+ ${sk.name}`)
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+}
+
+function renderJobsList(jobs) {
+  const root = document.getElementById("jobs-list");
+  root.replaceChildren();
+
+  const activeFilterWrap = document.getElementById("jobs-active-filters");
+  const clearSkillBtn = document.getElementById("jobs-clear-skill-btn");
+  if (state.jobsSkill) {
+    activeFilterWrap.hidden = false;
+    clearSkillBtn.textContent = `${state.jobsSkill} ×`;
+  } else {
+    activeFilterWrap.hidden = true;
+  }
+
+  const pageNum = Math.floor(state.jobsOffset / state.jobsLimit) + 1;
+  document.getElementById("jobs-page-label").textContent = `Page ${pageNum}`;
+  document.getElementById("jobs-prev-btn").disabled = state.jobsOffset === 0;
+  document.getElementById("jobs-next-btn").disabled = jobs.length < state.jobsLimit;
+
+  if (jobs.length === 0) {
+    root.append(
+      el(
+        "div",
+        { className: "surface-card" },
+        el("p", { className: "muted-text" }, "No jobs matched the selected filters.")
+      )
+    );
+    return;
+  }
+
+  for (const job of jobs) {
+    const visibleSkills = job.skills.slice(0, 6);
+    const extraCount = job.skills.length - visibleSkills.length;
+    root.append(
+      el(
+        "article",
+        { className: "job-card" },
+        el(
+          "div",
+          { className: "row-between" },
+          el("span", { className: "job-card-company" }, job.company_name),
+          el("span", { className: "badge badge-mentioned" }, job.status)
+        ),
+        el("h3", { className: "job-card-title" }, job.title),
+        el(
+          "p",
+          { className: "job-card-meta" },
+          `${job.location_text || "Location unspecified"} · ${formatDate(job.published_at)}`
+        ),
+        el(
+          "div",
+          { className: "skill-tags" },
+          visibleSkills.length > 0
+            ? visibleSkills.map((sk) =>
+                el(
+                  "span",
+                  {
+                    className: `badge ${
+                      sk.requirement === "required"
+                        ? "badge-required"
+                        : sk.requirement === "preferred"
+                          ? "badge-preferred"
+                          : "badge-mentioned"
+                    }`,
+                  },
+                  sk.name
+                )
+              )
+            : el("span", { className: "muted-text" }, "No ontology skills extracted yet"),
+          extraCount > 0 ? el("span", { className: "badge badge-mentioned" }, `+${extraCount}`) : null
+        ),
+        el(
+          "div",
+          { className: "job-card-actions" },
+          el(
+            "button",
+            {
+              type: "button",
+              className: "secondary-btn",
+              onClick: () => openJobDrawer(job.id),
+            },
+            "Inspect Evidence"
+          ),
+          el(
+            "a",
+            {
+              className: "ghost-link",
+              href: safeHref(job.application_url),
+              target: "_blank",
+              rel: "noopener noreferrer",
+            },
+            "Apply"
+          )
+        )
+      )
+    );
+  }
+}
+
+async function openJobDrawer(jobId) {
+  const backdrop = document.getElementById("drawer-backdrop");
+  const drawer = document.getElementById("job-drawer");
+  const body = document.getElementById("drawer-body");
+  document.getElementById("drawer-job-company").textContent = "Loading…";
+  document.getElementById("drawer-job-title").textContent = "Fetching job details";
+  body.replaceChildren(el("p", { className: "muted-text" }, "Loading full description…"));
+  backdrop.hidden = false;
+  drawer.hidden = false;
+
+  try {
+    const detail = await fetchJson(`/v1/jobs/${encodeURIComponent(jobId)}`);
+    document.getElementById("drawer-job-company").textContent = detail.company_name;
+    document.getElementById("drawer-job-title").textContent = detail.title;
+
+    body.replaceChildren(
+      el(
+        "div",
+        { className: "row-between" },
+        el(
+          "span",
+          { className: "muted-text" },
+          `${detail.location_text || "Location unspecified"} · Status: ${detail.status}`
+        ),
+        el(
+          "a",
+          {
+            className: "primary-btn",
+            href: safeHref(detail.application_url),
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+          "Open Application"
+        )
+      ),
+      el(
+        "div",
+        { className: "muted-text" },
+        `First seen ${formatDate(detail.first_seen_at)} · Last seen ${formatDate(detail.last_seen_at)}`
+      ),
+      el("h3", {}, `Extracted Skills (${detail.skills.length})`),
+      detail.skills.length > 0
+        ? el(
+            "div",
+            { className: "gap-list" },
+            detail.skills.map((sk) =>
+              el(
+                "div",
+                { className: "evidence-quote" },
+                el(
+                  "div",
+                  { className: "evidence-source" },
+                  el("strong", {}, sk.name),
+                  requirementBadge(sk.requirement)
+                ),
+                el("p", {}, sk.evidence_text || "Matched in posting.")
+              )
+            )
+          )
+        : el("p", { className: "muted-text" }, "No extracted ontology skills recorded for this job."),
+      el("h3", {}, "Full Posting Text"),
+      el("div", { className: "description-box" }, detail.description_text)
+    );
+  } catch (err) {
+    body.replaceChildren(el("p", { className: "alert-banner" }, err.message));
+  }
+}
+
+function closeJobDrawer() {
+  document.getElementById("drawer-backdrop").hidden = true;
+  document.getElementById("job-drawer").hidden = true;
+}
+
+async function loadSourcesAndCatalog() {
+  const [sources, catalog] = await Promise.all([
+    fetchJson("/v1/sources"),
+    fetchJson("/v1/skills"),
+  ]);
+  state.sources = sources;
+  state.catalog = catalog;
+  renderCatalogPicker();
+  renderSummaryStrip();
+}
+
+async function loadMarketStats() {
+  const params = new URLSearchParams({ limit: "50" });
+  if (state.marketQuery.trim().length >= 2) {
+    params.set("query", state.marketQuery.trim());
+  }
+  if (state.marketCategory) {
+    params.set("category", state.marketCategory);
+  }
+  state.marketStats = await fetchJson(`/v1/skills/stats?${params.toString()}`);
+  renderMarketStats();
+  renderSummaryStrip();
+}
+
+async function loadJobs() {
+  const params = new URLSearchParams({
+    status: state.jobsStatus,
+    limit: String(state.jobsLimit),
+    offset: String(state.jobsOffset),
+  });
+  if (state.jobsQuery.trim().length >= 2) {
+    params.set("query", state.jobsQuery.trim());
+  }
+  if (state.jobsSkill) {
+    params.set("skill", state.jobsSkill);
+  }
+  const jobs = await fetchJson(`/v1/jobs?${params.toString()}`);
+  renderJobsList(jobs);
+}
+
+async function runReadinessAnalysis() {
+  addSkillTermsFromInput();
+  const payload = {
+    skills: Array.from(state.selectedSkills.entries()).map(([key, label]) =>
+      key.startsWith("raw:") ? label : key
+    ),
+    query: document.getElementById("readiness-query-input").value.trim() || null,
+  };
+  state.readinessResult = await fetchJson("/v1/readiness", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  renderReadinessResults();
+}
+
+function wireEvents() {
+  for (const btn of document.querySelectorAll(".tab-btn")) {
+    btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
+  }
+
+  document.getElementById("refresh-all-btn").addEventListener("click", async () => {
+    showAlert("");
+    try {
+      await Promise.all([loadSourcesAndCatalog(), loadMarketStats(), loadJobs()]);
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("market-filter-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAlert("");
+    state.marketQuery = document.getElementById("market-query-input").value;
+    try {
+      await loadMarketStats();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("market-clear-btn").addEventListener("click", async () => {
+    document.getElementById("market-query-input").value = "";
+    state.marketQuery = "";
+    state.marketCategory = "";
+    renderCategoryChips();
+    showAlert("");
+    try {
+      await loadMarketStats();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("add-skill-btn").addEventListener("click", addSkillTermsFromInput);
+  document.getElementById("skill-entry-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addSkillTermsFromInput();
+    }
+  });
+
+  document.getElementById("clear-selected-skills-btn").addEventListener("click", () => {
+    state.selectedSkills.clear();
+    renderSelectedSkillsTray();
+    renderCatalogPicker();
+  });
+
+  document.getElementById("catalog-filter-input").addEventListener("input", (event) => {
+    state.catalogSearch = event.target.value;
+    renderCatalogPicker();
+  });
+
+  document.getElementById("readiness-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAlert("");
+    try {
+      await runReadinessAnalysis();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("jobs-filter-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAlert("");
+    state.jobsStatus = document.getElementById("jobs-status-select").value;
+    state.jobsQuery = document.getElementById("jobs-query-input").value;
+    state.jobsOffset = 0;
+    try {
+      await loadJobs();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("jobs-clear-btn").addEventListener("click", async () => {
+    document.getElementById("jobs-status-select").value = "active";
+    document.getElementById("jobs-query-input").value = "";
+    state.jobsStatus = "active";
+    state.jobsQuery = "";
+    state.jobsSkill = "";
+    state.jobsOffset = 0;
+    showAlert("");
+    try {
+      await loadJobs();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("jobs-clear-skill-btn").addEventListener("click", async () => {
+    state.jobsSkill = "";
+    state.jobsOffset = 0;
+    try {
+      await loadJobs();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("jobs-prev-btn").addEventListener("click", async () => {
+    state.jobsOffset = Math.max(0, state.jobsOffset - state.jobsLimit);
+    try {
+      await loadJobs();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("jobs-next-btn").addEventListener("click", async () => {
+    state.jobsOffset += state.jobsLimit;
+    try {
+      await loadJobs();
+    } catch (err) {
+      showAlert(err.message);
+    }
+  });
+
+  document.getElementById("drawer-close-btn").addEventListener("click", closeJobDrawer);
+  document.getElementById("drawer-backdrop").addEventListener("click", closeJobDrawer);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeJobDrawer();
+    }
+  });
+}
+
+async function init() {
+  wireEvents();
+  renderCategoryChips();
+  renderSelectedSkillsTray();
+  const initialHash = window.location.hash.replace("#", "");
+  if (initialHash) {
+    setActiveTab(initialHash);
+  }
+  try {
+    await Promise.all([loadSourcesAndCatalog(), loadMarketStats(), loadJobs()]);
+  } catch (err) {
+    showAlert(err.message);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", init);

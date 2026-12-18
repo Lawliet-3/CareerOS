@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CareerOS — Evidence-Based Job Market Intelligence</title>
+    <meta
+      name="description"
+      content="Explore live public job-market skill demand, inspect real posting evidence, and evaluate role readiness against active ATS job boards."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="site-header">
+        <div class="header-top">
+          <div class="brand-block">
+            <p class="eyebrow">CareerOS · Auditable Market Intelligence</p>
+            <h1>Live Skill Demand &amp; Role Readiness</h1>
+            <p class="subtitle">
+              Grounded in verified Greenhouse, Lever, and Ashby job boards with exact posting
+              evidence.
+            </p>
+          </div>
+          <div class="header-actions">
+            <a class="ghost-link" href="/docs" target="_blank" rel="noopener noreferrer">
+              API Docs
+            </a>
+            <button id="refresh-all-btn" class="secondary-btn" type="button">Refresh Data</button>
+          </div>
+        </div>
+
+        <section class="status-strip" aria-label="Collection summary">
+          <div class="status-metric">
+            <span class="metric-label">Tracked Sources</span>
+            <strong id="summary-sources" class="metric-value">—</strong>
+          </div>
+          <div class="status-metric">
+            <span class="metric-label">Active Jobs</span>
+            <strong id="summary-jobs" class="metric-value">—</strong>
+          </div>
+          <div class="status-metric">
+            <span class="metric-label">Observed Skills</span>
+            <strong id="summary-skills" class="metric-value">—</strong>
+          </div>
+          <div class="status-sources">
+            <span class="metric-label">Boards</span>
+            <div id="source-badges" class="source-badges">Loading sources…</div>
+          </div>
+        </section>
+
+        <nav class="tab-nav" role="tablist" aria-label="Workspace sections">
+          <button
+            id="tab-btn-market"
+            class="tab-btn is-active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="tab-market"
+            data-tab="market"
+          >
+            Market Skills
+          </button>
+          <button
+            id="tab-btn-readiness"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-readiness"
+            data-tab="readiness"
+          >
+            Role Readiness
+          </button>
+          <button
+            id="tab-btn-jobs"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-jobs"
+            data-tab="jobs"
+          >
+            Jobs Explorer
+          </button>
+        </nav>
+      </header>
+
+      <main class="main-content">
+        <div id="global-alert" class="alert-banner" role="status" hidden></div>
+
+        <section id="empty-onboarding" class="onboarding-panel" hidden>
+          <h2>No active job postings indexed yet</h2>
+          <p>
+            Seed the skill ontology and ingest one or more public job boards from the CLI, then
+            refresh this view.
+          </p>
+          <pre class="cli-block"><code>careeros seed-skills
+careeros ingest-greenhouse --board-token anthropic --company-name Anthropic
+careeros ingest-lever --site-slug unlimit
+careeros ingest-ashby --board-name Ashby
+careeros extract-skills --limit 500</code></pre>
+        </section>
+
+        <section
+          id="tab-market"
+          class="tab-panel is-active"
+          role="tabpanel"
+          aria-labelledby="tab-btn-market"
+        >
+          <div class="panel-controls">
+            <form id="market-filter-form" class="search-form">
+              <label class="field-group grow">
+                <span class="field-label">Role or company filter</span>
+                <input
+                  id="market-query-input"
+                  type="search"
+                  minlength="2"
+                  maxlength="100"
+                  placeholder="Filter market by title or company (e.g. AI Engineer)"
+                />
+              </label>
+              <button id="market-apply-btn" class="primary-btn" type="submit">Apply</button>
+              <button id="market-clear-btn" class="secondary-btn" type="button">Reset</button>
+            </form>
+            <div id="market-category-bar" class="chip-bar" aria-label="Skill category filter"></div>
+          </div>
+
+          <div class="section-header-row">
+            <div>
+              <h2>Skill Demand Breakdown</h2>
+              <p id="market-meta" class="muted-text">Loading active market skill frequencies…</p>
+            </div>
+            <div class="legend" aria-label="Requirement legend">
+              <span class="legend-item"><span class="swatch swatch-required"></span>Required</span>
+              <span class="legend-item"><span class="swatch swatch-preferred"></span>Preferred</span>
+              <span class="legend-item"><span class="swatch swatch-mentioned"></span>Mentioned</span>
+            </div>
+          </div>
+
+          <div id="market-skills-list" class="surface-card skill-bars-list"></div>
+        </section>
+
+        <section
+          id="tab-readiness"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-btn-readiness"
+          hidden
+        >
+          <div class="readiness-layout">
+            <form id="readiness-form" class="surface-card readiness-inputs">
+              <div class="section-title-block">
+                <h2>Evaluate Your Role Readiness</h2>
+                <p class="muted-text">
+                  Select canonical skills or type aliases (e.g. <code>postgres</code>,
+                  <code>k8s</code>, <code>llms</code>) to compare against active postings.
+                </p>
+              </div>
+
+              <label class="field-group">
+                <span class="field-label">Target role or company (optional)</span>
+                <input
+                  id="readiness-query-input"
+                  type="search"
+                  minlength="2"
+                  maxlength="100"
+                  placeholder="e.g. AI Engineer, Backend, Anthropic"
+                />
+              </label>
+
+              <div class="field-group">
+                <label class="field-label" for="skill-entry-input">Add skills or aliases</label>
+                <div class="inline-entry">
+                  <input
+                    id="skill-entry-input"
+                    type="text"
+                    placeholder="Type skill or comma-separated list (e.g. Python, postgres, Docker)"
+                  />
+                  <button id="add-skill-btn" class="secondary-btn" type="button">Add</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="row-between">
+                  <span class="field-label">Selected skills</span>
+                  <button id="clear-selected-skills-btn" class="text-btn" type="button">
+                    Clear all
+                  </button>
+                </div>
+                <div id="selected-skills-tray" class="selected-tray">
+                  <span class="muted-text">No skills selected yet.</span>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="row-between">
+                  <label class="field-label" for="catalog-filter-input">Ontology quick picker</label>
+                  <span id="catalog-count" class="muted-text"></span>
+                </div>
+                <input
+                  id="catalog-filter-input"
+                  type="search"
+                  placeholder="Search ontology skills or aliases…"
+                />
+                <div id="catalog-picker" class="catalog-picker"></div>
+              </div>
+
+              <div class="form-footer">
+                <button id="analyze-readiness-btn" class="primary-btn" type="submit">
+                  Analyze Readiness
+                </button>
+              </div>
+            </form>
+
+            <div id="readiness-results" class="readiness-results">
+              <div class="surface-card placeholder-card">
+                <h3>Evidence-grounded gap report</h3>
+                <p class="muted-text">
+                  Add your current skills and run an analysis to see demand-weighted readiness,
+                  required-skill coverage, missing high-priority skills with verbatim job quotes,
+                  and best-matching open roles.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section
+          id="tab-jobs"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-btn-jobs"
+          hidden
+        >
+          <div class="panel-controls">
+            <form id="jobs-filter-form" class="search-form">
+              <label class="field-group">
+                <span class="field-label">Status</span>
+                <select id="jobs-status-select">
+                  <option value="active" selected>Active</option>
+                  <option value="closed">Closed</option>
+                  <option value="all">All</option>
+                </select>
+              </label>
+              <label class="field-group grow">
+                <span class="field-label">Search title or company</span>
+                <input
+                  id="jobs-query-input"
+                  type="search"
+                  minlength="2"
+                  maxlength="100"
+                  placeholder="Filter jobs by title or company…"
+                />
+              </label>
+              <button id="jobs-apply-btn" class="primary-btn" type="submit">Search</button>
+              <button id="jobs-clear-btn" class="secondary-btn" type="button">Reset</button>
+            </form>
+            <div id="jobs-active-filters" class="active-filters" hidden>
+              <span class="muted-text">Filtered by skill:</span>
+              <button id="jobs-clear-skill-btn" class="filter-chip" type="button"></button>
+            </div>
+          </div>
+
+          <div class="section-header-row">
+            <h2>Collected Job Postings</h2>
+            <div class="pagination-controls">
+              <button id="jobs-prev-btn" class="secondary-btn" type="button" disabled>
+                Previous
+              </button>
+              <span id="jobs-page-label" class="muted-text">Page 1</span>
+              <button id="jobs-next-btn" class="secondary-btn" type="button" disabled>Next</button>
+            </div>
+          </div>
+
+          <div id="jobs-list" class="jobs-grid"></div>
+        </section>
+      </main>
+    </div>
+
+    <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+    <aside
+      id="job-drawer"
+      class="job-drawer"
+      aria-labelledby="drawer-job-title"
+      aria-modal="true"
+      role="dialog"
+      hidden
+    >
+      <div class="drawer-header">
+        <div>
+          <p id="drawer-job-company" class="eyebrow"></p>
+          <h2 id="drawer-job-title">Job Detail</h2>
+        </div>
+        <button id="drawer-close-btn" class="secondary-btn" type="button" aria-label="Close detail">
+          Close
+        </button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+    </aside>
+
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>

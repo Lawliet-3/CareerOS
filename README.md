@@ -1,43 +1,50 @@
 # CareerOS
 
-CareerOS is an evidence-based career intelligence platform. V0 establishes the data
-foundation: collect permitted public job listings, preserve their source payloads, and
-normalize job and skill data into a queryable schema.
+CareerOS is an evidence-based career intelligence platform. It collects permitted public job
+listings across multiple ATS boards, preserves raw source payloads, normalizes job and skill data
+into PostgreSQL, evaluates rule-based extraction quality, and exposes market intelligence and
+role-readiness analysis via API and a web dashboard.
 
-The current foundation intentionally does **not** include agents, candidate ranking,
-recommendation logic, or LLM extraction. Those systems should be built only after the source
-data and taxonomy are reliable.
+The current foundation intentionally does **not** include agents, candidate ranking, or LLM
+extraction. Those systems should be built only after broader real-world evaluations establish a
+benchmark baseline.
 
-## Foundation capabilities
+## Capabilities
 
-- FastAPI application with health and readiness endpoints
-- Async SQLAlchemy schema designed for PostgreSQL
-- Alembic migration for companies, sources, jobs, raw payloads, skills, aliases, job-skill
-  evidence, and ingestion runs
-- Versioned initial skill ontology with deterministic alias normalization
-- Source-agnostic collector contract and a working Greenhouse public job-board collector
-- Transactional ingestion with content hashes, idempotent upserts, raw-payload history,
-  closed-listing detection, and durable run metrics
-- Repeatable ontology seeding into canonical skill and alias tables
-- Versioned rule-based skill extraction with requirement labels and supporting evidence
-- Read APIs for collected jobs, job detail, and active-market skill frequencies
+- FastAPI application with health (`/health`, `/ready`), market read APIs, role-readiness API, and
+  an embedded web dashboard (`/`)
+- Async SQLAlchemy schema designed for PostgreSQL (`companies`, `job_sources`, `jobs`,
+  `raw_job_payloads`, `skills`, `skill_aliases`, `job_skills`, `ingestion_runs`)
+- Alembic migrations with CI verification against PostgreSQL 17
+- Versioned skill ontology with deterministic alias normalization and collision-safe seeding
+- Source-agnostic [`JobCollector`](src/careeros/ingestion/base.py) contract with public collectors
+  for **Greenhouse**, **Lever** (US & EU), and **Ashby**
+- Transactional ingestion with decoupled network collection, batch preloading, content hashes,
+  idempotent upserts, raw-payload history, closed-listing detection, and durable run metrics
+- Multi-source `sync-sources` runner with rate limiting, per-source error isolation, and automatic
+  stale skill extraction
+- Versioned rule-based skill extraction with requirement labels (`required`, `preferred`,
+  `mentioned`), section-context inheritance, and supporting evidence quotes
+- Evidence-backed role-readiness and skill-gap analysis (`POST /v1/readiness`)
 - Golden-dataset evaluation with detection and requirement-classification metrics
-- Command-line collector preview, tests, linting, and type-checking configuration
 
 ## Project layout
 
 ```text
 src/careeros/
-├── api/             FastAPI routes
+├── api/             FastAPI REST endpoints and static web router
 ├── data/            versioned skill ontology
 ├── db/              engine, session, and ORM schema
-├── ingestion/       collector contracts and source implementations
-├── models/          API and ingestion data contracts
-├── services/        ontology loading and normalization
+├── evaluation/      golden dataset and evaluation harness
+├── ingestion/       collector contracts, ATS implementations, registry, and sync service
+├── models/          API, job, and skill data contracts
+├── services/        ontology loading/seeding, skill extraction, and role readiness
+├── web/             vanilla HTML/CSS/JS CareerOS dashboard
 ├── cli.py           developer commands
 ├── config.py        environment settings
 └── main.py          application factory
 alembic/             database migrations
+evals/               evaluation documentation and baselines
 tests/               unit and integration-style tests
 ```
 
@@ -56,8 +63,9 @@ alembic upgrade head
 uvicorn careeros.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/docs`. The liveness endpoint is `/health`; `/ready` also
-checks that the database accepts a query.
+Open `http://127.0.0.1:8000/` for the CareerOS dashboard or `http://127.0.0.1:8000/docs` for the
+interactive OpenAPI docs. The liveness endpoint is `/health`; `/ready` also checks that the
+database accepts a query.
 
 ## Seed the skill ontology
 
@@ -68,48 +76,69 @@ careeros seed-skills
 ```
 
 The command is repeatable. Existing canonical skills are updated to the packaged version and
-their aliases are synchronized.
+aliases are cleanly synchronized even when aliases move between skills.
 
-## Collect jobs from a public Greenhouse board
+## Collect and ingest public job boards
 
-Greenhouse exposes public job-board data without credentials. Supply the board token from
-a board URL such as `https://boards.greenhouse.io/<board-token>`. The preview command fetches
-public listings and prints normalized JSON without writing:
+CareerOS supports public, unauthenticated job boards from Greenhouse, Lever, and Ashby:
 
 ```bash
+# Preview normalized listings without writing to the database
 careeros collect-greenhouse --board-token anthropic --company-name Anthropic --limit 5
+careeros collect-lever --site-slug unlimit --limit 5
+careeros collect-ashby --board-name Ashby --company-name Ashby --limit 5
+
+# Ingest complete snapshots into PostgreSQL
+careeros ingest-greenhouse --board-token anthropic --company-name Anthropic
+careeros ingest-lever --site-slug unlimit --region us
+careeros ingest-ashby --board-name Ashby --company-name Ashby
 ```
 
-To ingest a complete board snapshot into PostgreSQL:
+Sync all enabled boards already recorded in `job_sources` (or supply a JSON manifest) with
+inter-source rate limiting and automatic skill extraction:
 
 ```bash
-careeros ingest-greenhouse --board-token anthropic --company-name Anthropic
+careeros sync-sources --delay-seconds 0.5
+careeros sync-sources --config sources.json --delay-seconds 1.0
 ```
 
-Extract skills from active jobs whose content or extractor version changed:
+Extract skills incrementally from active jobs whose content or extractor version changed:
 
 ```bash
 careeros extract-skills --limit 100
 ```
 
-An ingestion run is atomic. CareerOS creates or updates jobs using source identity and a
-stable content hash, stores a raw payload only when it changes, reopens listings that return,
-and marks active listings absent from a successful complete snapshot as closed. Failed source
-requests are recorded without partially applying the snapshot. Be respectful of source terms
-and request rates.
+An ingestion run is atomic. Network collection finishes before opening the database transaction,
+so mid-stream source failures record a failed run without partial job writes. CareerOS creates or
+updates jobs using source identity and a stable content hash, stores a raw payload only when it
+changes, reopens listings that return, and marks active listings absent from a complete snapshot as
+closed. Be respectful of source terms and request rates.
 
-## Query jobs and market skills
+## Query jobs, market skills, and role readiness
 
-With the API running, the first read endpoints are:
+With the API running, available endpoints include:
 
 ```text
-GET /v1/jobs?status=active&query=AI&limit=50&offset=0
-GET /v1/jobs/{job_id}
-GET /v1/skills/stats?limit=50
+GET  /                              CareerOS web dashboard (Market Skills, Role Readiness, Jobs)
+GET  /v1/jobs?status=active&query=AI&skill=python&limit=50&offset=0
+GET  /v1/jobs/{job_id}
+GET  /v1/skills
+GET  /v1/skills/stats?query=AI&category=ai_ml&limit=50
+GET  /v1/sources
+POST /v1/readiness
 ```
 
-Skill frequencies use active jobs as the denominator. Every job-skill link includes the
-requirement classification, source evidence, extraction method, and extractor version.
+Example role-readiness request:
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/readiness \
+  -H "Content-Type: application/json" \
+  -d '{"skills": ["python", "postgres", "docker"], "query": "AI Engineer"}'
+```
+
+Skill frequencies use active jobs as the denominator and include `required_count`,
+`preferred_count`, and `mentioned_count` breakdowns. Every job-skill link includes the requirement
+classification, source evidence, extraction method, and extractor version.
 
 ## Evaluate skill extraction
 
