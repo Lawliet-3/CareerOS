@@ -17,9 +17,18 @@ class SequenceCollector(JobCollector):
     source_type = "test"
     source_key = "example"
 
-    def __init__(self, jobs: list[CollectedJob], error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        jobs: list[CollectedJob],
+        error: Exception | None = None,
+        *,
+        source_type: str = "test",
+        source_key: str = "example",
+    ) -> None:
         self.jobs = jobs
         self.error = error
+        self.source_type = source_type
+        self.source_key = source_key
 
     async def collect(self) -> AsyncIterator[CollectedJob]:
         if self.error is not None:

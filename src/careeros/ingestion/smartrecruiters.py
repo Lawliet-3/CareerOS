@@ -138,7 +138,7 @@ class SmartRecruitersCollector(JobCollector):
             location_text=location_text,
             description_html=description_html,
             description_text=description_text,
-            application_url=app_url,  # type: ignore[arg-type]
+            application_url=app_url,
             published_at=published_at,
             raw_payload=raw_job,
         )

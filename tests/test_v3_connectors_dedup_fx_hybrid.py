@@ -163,8 +163,16 @@ async def test_cross_source_deduplication_and_multicurrency_compensation() -> No
         }
     )
 
-    await ingestion.ingest(SequenceCollector([dup_greenhouse, distinct_job]))
-    await ingestion.ingest(SequenceCollector([dup_lever]))
+    await ingestion.ingest(
+        SequenceCollector(
+            [dup_greenhouse, distinct_job],
+            source_type="greenhouse",
+            source_key="stripe",
+        )
+    )
+    await ingestion.ingest(
+        SequenceCollector([dup_lever], source_type="lever", source_key="stripe-alt")
+    )
     await JobSkillService(session_factory).extract_stale_jobs()
 
     # Also verify normalize_jobs backfills canonical_fingerprint when None
