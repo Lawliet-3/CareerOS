@@ -162,7 +162,7 @@ class JobSkill(Base):
         ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True
     )
     skill_id: Mapped[UUID] = mapped_column(
-        ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("skills.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     requirement: Mapped[RequirementLevel] = mapped_column(
         Enum(RequirementLevel, name="requirement_level", **enum_options)

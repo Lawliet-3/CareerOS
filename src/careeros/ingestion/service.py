@@ -116,21 +116,38 @@ class IngestionService:
         run_id: UUID,
         close_missing: bool,
     ) -> IngestionResult:
+        collected_jobs: list[CollectedJob] = []
         seen_external_ids: set[str] = set()
-        created = updated = unchanged = 0
+        async for collected in collector.collect():
+            self._validate_source(collector, collected)
+            if collected.external_id in seen_external_ids:
+                continue
+            seen_external_ids.add(collected.external_id)
+            collected_jobs.append(collected)
 
+        created = updated = unchanged = 0
         async with self._session_factory() as session, session.begin():
             run = await session.get(IngestionRun, run_id)
             if run is None:
                 raise RuntimeError(f"ingestion run {run_id} disappeared")
 
-            async for collected in collector.collect():
-                self._validate_source(collector, collected)
-                if collected.external_id in seen_external_ids:
-                    continue
-                seen_external_ids.add(collected.external_id)
+            companies_by_norm = await self._preload_companies(session, collected_jobs)
+            jobs_by_external_id = await self._preload_jobs(
+                session, source_id=source_id, external_ids=seen_external_ids
+            )
+            existing_payloads = await self._preload_payload_keys(
+                session, [job.id for job in jobs_by_external_id.values()]
+            )
+
+            for collected in collected_jobs:
                 outcome = await self._upsert_job(
-                    session, collected=collected, source_id=source_id, run_id=run_id
+                    session,
+                    collected=collected,
+                    source_id=source_id,
+                    run_id=run_id,
+                    companies_by_norm=companies_by_norm,
+                    jobs_by_external_id=jobs_by_external_id,
+                    existing_payloads=existing_payloads,
                 )
                 if outcome == "created":
                     created += 1
@@ -163,6 +180,39 @@ class IngestionService:
             jobs_closed=closed,
         )
 
+    async def _preload_companies(
+        self, session: AsyncSession, collected_jobs: list[CollectedJob]
+    ) -> dict[str, Company]:
+        normalized_names = {_normalize_company_name(job.company_name) for job in collected_jobs}
+        if not normalized_names:
+            return {}
+        companies = await session.scalars(
+            select(Company).where(Company.normalized_name.in_(normalized_names))
+        )
+        return {company.normalized_name: company for company in companies}
+
+    async def _preload_jobs(
+        self, session: AsyncSession, *, source_id: UUID, external_ids: set[str]
+    ) -> dict[str, Job]:
+        if not external_ids:
+            return {}
+        jobs = await session.scalars(
+            select(Job).where(Job.source_id == source_id, Job.external_id.in_(external_ids))
+        )
+        return {job.external_id: job for job in jobs}
+
+    async def _preload_payload_keys(
+        self, session: AsyncSession, job_ids: list[UUID]
+    ) -> set[tuple[UUID, str]]:
+        if not job_ids:
+            return set()
+        rows = await session.execute(
+            select(RawJobPayload.job_id, RawJobPayload.payload_hash).where(
+                RawJobPayload.job_id.in_(job_ids)
+            )
+        )
+        return {(row.job_id, row.payload_hash) for row in rows}
+
     async def _upsert_job(
         self,
         session: AsyncSession,
@@ -170,16 +220,16 @@ class IngestionService:
         collected: CollectedJob,
         source_id: UUID,
         run_id: UUID,
+        companies_by_norm: dict[str, Company],
+        jobs_by_external_id: dict[str, Job],
+        existing_payloads: set[tuple[UUID, str]],
     ) -> str:
         now = self._clock()
-        company = await self._get_or_create_company(session, collected.company_name)
-        content_hash = _stable_hash(_job_hash_payload(collected))
-        job = await session.scalar(
-            select(Job).where(
-                Job.source_id == source_id,
-                Job.external_id == collected.external_id,
-            )
+        company = await self._get_or_create_company(
+            session, collected.company_name, companies_by_norm
         )
+        content_hash = _stable_hash(_job_hash_payload(collected))
+        job = jobs_by_external_id.get(collected.external_id)
 
         if job is None:
             job = Job(
@@ -199,6 +249,7 @@ class IngestionService:
             )
             session.add(job)
             await session.flush()
+            jobs_by_external_id[collected.external_id] = job
             outcome = "created"
         else:
             changed = job.content_hash != content_hash or job.status != JobStatus.ACTIVE
@@ -217,47 +268,54 @@ class IngestionService:
                 job.skills_extractor_version = None
             outcome = "updated" if changed else "unchanged"
 
-        await self._store_raw_payload(
-            session, job=job, run_id=run_id, payload=collected.raw_payload
+        self._store_raw_payload(
+            session,
+            job=job,
+            run_id=run_id,
+            payload=collected.raw_payload,
+            existing_payloads=existing_payloads,
+            collected_at=now,
         )
         return outcome
 
-    async def _get_or_create_company(self, session: AsyncSession, name: str) -> Company:
+    async def _get_or_create_company(
+        self,
+        session: AsyncSession,
+        name: str,
+        companies_by_norm: dict[str, Company],
+    ) -> Company:
         normalized_name = _normalize_company_name(name)
-        company = await session.scalar(
-            select(Company).where(Company.normalized_name == normalized_name)
-        )
+        company = companies_by_norm.get(normalized_name)
         if company is None:
             company = Company(name=name.strip(), normalized_name=normalized_name, website_url=None)
             session.add(company)
             await session.flush()
+            companies_by_norm[normalized_name] = company
         return company
 
-    async def _store_raw_payload(
+    def _store_raw_payload(
         self,
         session: AsyncSession,
         *,
         job: Job,
         run_id: UUID,
         payload: dict[str, Any],
+        existing_payloads: set[tuple[UUID, str]],
+        collected_at: datetime,
     ) -> None:
         payload_hash = _stable_hash(payload)
-        exists = await session.scalar(
-            select(RawJobPayload.id).where(
-                RawJobPayload.job_id == job.id,
-                RawJobPayload.payload_hash == payload_hash,
-            )
-        )
-        if exists is None:
+        payload_key = (job.id, payload_hash)
+        if payload_key not in existing_payloads:
             session.add(
                 RawJobPayload(
                     job_id=job.id,
                     ingestion_run_id=run_id,
                     payload=payload,
                     payload_hash=payload_hash,
-                    collected_at=self._clock(),
+                    collected_at=collected_at,
                 )
             )
+            existing_payloads.add(payload_key)
 
     async def _close_missing_jobs(
         self,
